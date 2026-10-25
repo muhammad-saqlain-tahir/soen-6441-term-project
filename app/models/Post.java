@@ -1,0 +1,39 @@
+package models;
+
+import java.time.Instant;
+
+public class Post {
+    private final String id;
+    private final String author;
+    private final Instant createdAt;
+    private final String language;
+    private final String content;
+    private final String url;
+    private final String visibility;
+
+    public Post(
+      String id,
+      String author,
+      Instant createdAt,
+      String language,
+      String content,
+      String url,
+      String visibility
+    ) {
+      this.id = id;
+      this.author = author;
+      this.createdAt = createdAt;
+      this.language = language;
+      this.content = content;
+      this.url = url;
+      this.visibility = visibility;
+    }
+
+    public String getId() { return id; }
+    public String getAuthor() { return author; }
+    public Instant getCreatedAt() { return createdAt; }
+    public String getLanguage() { return language; }
+    public String getContent() { return content; }
+    public String getUrl() { return url; }
+    public String getVisibility() { return visibility; }
+}
