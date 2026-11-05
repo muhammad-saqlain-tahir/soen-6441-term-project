@@ -1,0 +1,157 @@
+package models;
+
+import org.junit.Test;
+
+import java.util.Set;
+
+import static models.SentimentAnalyzer.analyzePostContent;
+import static org.junit.Assert.*;
+
+/**
+ * Tests sentiment classification and lexicon loading.
+ *
+ * <p> Covers words, emoticons, emojis, capitalization, punctuation,
+ * repeated signals, overlapping lexicons, classification thresholds,
+ * unmatched content, missing resources and blank-line filtering.</p>
+ *
+ * @author Sami Khalayli
+ */
+public class SentimentAnalyzerTest {
+
+
+    @Test
+    public void happyEmojiContent() {
+        String happyEmojiContent = "😃 test";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(happyEmojiContent) );
+    }
+
+    @Test
+    public void happyEmoticonContent() {
+        String content = ":)test!";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+
+    @Test
+    public void happyEmoticonContentCaps() {
+        String content = ":Dtest!";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+
+    @Test
+    public void happyGeneralContent() {
+        String content = "happy birthday!! 🥳";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+
+    @Test
+    public void happyGeneralContentCaps() {
+        String content = "HAPPY birthday!! 🥳";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+
+    @Test
+    public void happyGeneralContentTextCaps() {
+        String content = "HAPPY birthday!! ";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+    /**
+     * Verifies that seven happy matches and three sad matches produce
+     * a neutral sentiment because exactly 70 percent is not enough
+     * for happy classification.
+     *
+     * @author Sami Khalayli
+     */
+    @Test
+    public void neutralGeneralContent() {
+        String content = "accomplish accomplish! accomplish 🤩🤩🤩🫶 😭😭😭";
+        assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
+    }
+
+    @Test
+    public void neutralGeneralContentCaps() {
+        String content = "ACCOMPLISH 😭";
+        assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
+    }
+    /**
+     * Verifies the current overlap policy: a word present in both
+     * lexicons increments both counts and produces a neutral sentiment.
+     *
+     * @author Sami Khalayli
+     */
+    @Test
+    public void neutralGeneralContentOverlap() {
+        String content = "envious";
+        assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
+    }
+
+
+    @Test
+    public void happyMajorityContent() {
+        String content = "accomplish? accomplish accomplish 🤩🤩🤩🫶 😭😭";
+        assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
+    }
+    /**
+     * Verifies that seven sad matches and three happy matches produce
+     * a neutral sentiment because exactly 70 percent is not sufficient
+     * for sad classification.
+     *
+     * @author Sami Khalayli
+     */
+    @Test
+    public void neutralSadMajority() {
+        String content = "wasting wasting wasting! 😢😢😢😢 happy birthday 😃😃 ";
+        assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
+    }
+
+    @Test
+    public void sadEmoticonContent() {
+        String content = ":(test!";
+        assertEquals(SentimentAnalyzer.Sentiment.SAD, analyzePostContent(content) );
+    }
+
+    @Test
+    public void sadGeneralContentCaps() {
+        String content = "i'm SAD about birthday!! 💔";
+        assertEquals(SentimentAnalyzer.Sentiment.SAD, analyzePostContent(content) );
+    }
+
+    @Test
+    public void neutralContent() {
+        String content = "123 456!";
+        assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
+    }
+    /**
+     * Verifies that attempting to loadd a nonexistent lexicon resource throws
+     * an IllegalStateException.
+     *
+     * @author Sami Khalayli
+     */
+    @Test
+    public void missingLexiconThrowsException() {
+        String path = "/lexicons/doesnt-exist123.txt";
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> SentimentAnalyzer.readSetFromFile(path)
+        );
+
+    }
+    /**
+     * Verifies that loading a blank-line contained in list of words returns
+     * exactly the expected words without empty entries.
+     *
+     * @author Sami Khalayli
+     */
+    @Test
+    public void filterConditionBlankLine() {
+        String path = "/lexicons/test.txt";
+
+        Set<String> actual = SentimentAnalyzer.readSetFromFile(path);
+
+        assertEquals(Set.of("hello", "blank"), actual);
+    }
+
+
+
+
+}
