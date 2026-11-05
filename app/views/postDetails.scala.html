@@ -1,0 +1,44 @@
+@*
+ * Post details page: all the fields of a post and its readability scores.
+ *
+ * GenAI disclosure: generated with GenAI (Claude) from the prompt "create PostRepository,
+ * PostDetailsService and the post details view", then reviewed by the author.
+ *
+ * @@author Evan
+ *@
+@(details: models.PostDetails)
+
+@main("Post details") {
+  @defining(details.getPost()) { post =>
+  @defining(details.getReadability()) { score =>
+    <p><a href="/">&larr; Back to search</a></p>
+    <h1>Post details</h1>
+
+    <h2>Post</h2>
+    <ul>
+      <li><strong>Author:</strong> @post.getAuthor()</li>
+      <li><strong>Published:</strong> @post.getCreatedAt()</li>
+      <li><strong>Language:</strong> @if(post.getLanguage() != null) {@post.getLanguage()} else {unknown}</li>
+      <li><strong>Visibility:</strong> @post.getVisibility()</li>
+      <li><strong>Original post:</strong>
+        @if(post.getUrl() != null) {
+          <a href="@post.getUrl()" target="_blank" rel="noopener noreferrer">@post.getUrl()</a>
+        } else {
+          unavailable
+        }
+      </li>
+    </ul>
+    <p style="white-space: pre-wrap">@post.getContent()</p>
+
+    <h2>Readability</h2>
+    <ul>
+      <li><strong>Flesch Reading Ease:</strong> @String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(score.getFleschReadingEase())) (@score.getReadingEaseLevel())</li>
+      <li><strong>Flesch-Kincaid Grade Level:</strong> @String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(score.getFleschKincaidGrade()))</li>
+      <li><strong>Words:</strong> @score.getWordCount()</li>
+      <li><strong>Sentences:</strong> @score.getSentenceCount()</li>
+      <li><strong>Syllables:</strong> @score.getSyllableCount()</li>
+    </ul>
+    <p><small>Reading Ease: 90+ very easy, 60-70 standard, below 30 very difficult.</small></p>
+  }
+  }
+}

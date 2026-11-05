@@ -90,5 +90,38 @@ public final class ReadabilityScore {
     public int getSyllableCount() {
         return syllableCount;
     }
+
+    /**
+     * Returns a human-readable interpretation of the Flesch Reading Ease score, using the
+     * standard Flesch bands (90+ very easy, 80 easy, 70 fairly easy, 60 standard,
+     * 50 fairly difficult, 30 difficult, below 30 very difficult).
+     *
+     * @return the interpretation, or "Not enough text" if no word was analysed
+     * @author Evan
+     */
+    public String getReadingEaseLevel() {
+        if (wordCount == 0) {
+            return "Not enough text";
+        }
+        if (fleschReadingEase >= 90) {
+            return "Very easy";
+        }
+        if (fleschReadingEase >= 80) {
+            return "Easy";
+        }
+        if (fleschReadingEase >= 70) {
+            return "Fairly easy";
+        }
+        if (fleschReadingEase >= 60) {
+            return "Standard";
+        }
+        if (fleschReadingEase >= 50) {
+            return "Fairly difficult";
+        }
+        if (fleschReadingEase >= 30) {
+            return "Difficult";
+        }
+        return "Very difficult";
+    }
 }
 
