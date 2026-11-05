@@ -3,6 +3,8 @@ package models;
 import java.time.Instant;
 
 public class Post {
+    // TODO: Discuss handling nullable language/url with the team:
+    // keep nullable String getters or return Optional<String>?
     private final String id;
     private final String author;
     private final Instant createdAt;
