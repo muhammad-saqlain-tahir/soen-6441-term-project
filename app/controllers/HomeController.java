@@ -2,12 +2,16 @@ package controllers;
 
 import models.MastodonService;
 import models.Post;
+import models.PostCache;
+import models.WordStatsAnalyzer;
 import play.mvc.Controller;
 import play.mvc.Result;
 
 import javax.inject.Inject;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -20,16 +24,20 @@ import java.util.concurrent.CompletionStage;
 public class HomeController extends Controller {
 
     private final MastodonService mastodonService;
+    private final PostCache postCache;
 
     /**
      * Constructor for a variable to call when loading posts.
      *
      * @param mastodonService variable to fetch Mastodon posts
+     * @param postCache       cache of the pages already retrieved, so Mastodon is not queried twice
      * @author Alessandro Tiseo
+     * @author Saqlain Tahir
      */
     @Inject
-    public HomeController(MastodonService mastodonService) {
+    public HomeController(MastodonService mastodonService, PostCache postCache) {
         this.mastodonService = mastodonService;
+        this.postCache = postCache;
     }
 
     /**
@@ -51,12 +59,13 @@ public class HomeController extends Controller {
      * @param maxId  pointer ID 
      * @return a CompletionStage with the rendered search page and HTTP status
      * @author Alessandro Tiseo
+     * @author Saqlain Tahir
      */
     public CompletionStage<Result> search(String hashtag, String maxId) {
         String cleanTag = cleanTag(hashtag);
 
        
-    return mastodonService.fetchPosts(cleanTag, maxId)
+    return cachedPosts(cleanTag, maxId)
         .thenApply(posts -> {
             
             String nextMaxId = "";
@@ -104,6 +113,54 @@ public class HomeController extends Controller {
 
     }
 
+    /**
+     * Async renders the word statistics of a page of posts, using the cached page when available.
+     *
+     * @param hashtag the hashtag searched
+     * @param maxId   pointer ID of the page, or an empty string for the first page
+     * @return a CompletionStage with the word statistics page, or the search page with an error (503)
+     * @author Saqlain Tahir
+     */
+    public CompletionStage<Result> words(String hashtag, String maxId) {
+        String cleanTag = cleanTag(hashtag);
+        String pointer = cleanPointer(maxId);
+        return cachedPosts(cleanTag, pointer)
+                .thenApply(posts -> ok(views.html.wordStats.render(
+                        WordStatsAnalyzer.analyze(cleanTag, pointer, posts))))
+                .exceptionally(ex -> status(
+                        503,
+                        views.html.index.render(
+                                cleanTag,
+                                Collections.emptyList(),
+                                "",
+                                "Unable to retrieve posts from Mastodon. Please try again later."
+                        )
+                ));
+    }
 
+    /**
+     * Returns a page of posts from the cache, querying Mastodon only if the page is not cached.
+     * Hashtags are case-insensitive, so the cache key is in lower case.
+     *
+     * @param cleanTag the cleaned hashtag
+     * @param maxId    pointer ID of the page, may be {@code null}
+     * @return a CompletionStage with the posts of the page
+     * @author Saqlain Tahir
+     */
+    private CompletionStage<List<Post>> cachedPosts(String cleanTag, String maxId) {
+        String pointer = cleanPointer(maxId);
+        return postCache.getPage(cleanTag.toLowerCase(Locale.ROOT), pointer,
+                () -> mastodonService.fetchPosts(cleanTag, pointer));
+    }
 
+    /**
+     * Cleans a pointer ID: {@code null} becomes an empty string and spaces are removed.
+     *
+     * @param maxId the pointer ID, may be {@code null}
+     * @return the cleaned pointer ID
+     * @author Saqlain Tahir
+     */
+    private String cleanPointer(String maxId) {
+        return Objects.toString(maxId, "").trim();
+    }
 }
