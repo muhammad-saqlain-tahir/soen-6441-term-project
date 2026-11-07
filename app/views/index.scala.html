@@ -1,5 +1,61 @@
-@()
 
-@main("Welcome to Play") {
-  <h1>Welcome to Play!</h1>
+@*
+ * Renders the hashtag search interface, displaying search results,
+ * pointer controls and error messages.
+ * GenAI disclosure: this method was generated with the help of GenAI (Gemini).
+ * Prompt: Create a template taking `hashtag`, `posts`, `nextMaxId` and `errorMessage` to render a search form, post results, error banners and a "Load More" pointer link in order to load more.
+ *
+ * @param hashtag      Hashtag entered by the user.
+ * @param posts        The list of parsed Post objects retrieved from Mastodon.
+ * @param nextMaxId    The pointer used to fetch the next page of older posts.
+ * @param errorMessage An error message to display whether the API or service request fails.
+ * @author Team
+ *@
+@(hashtag: String, posts: java.util.List[models.Post], nextMaxId: String, errorMessage: String)
+
+@main("Mastodon Search") {
+  <h1>Hashtag Search</h1>
+
+  <form action="/search" method="GET" style="margin-bottom: 20px;">
+    <label for="hashtag">Hashtag:</label>
+    <input type="text" id="hashtag" name="hashtag" value="@hashtag" placeholder="java" />
+    <button type="submit">Search</button>
+  </form>
+
+  @if(errorMessage != null && !errorMessage.isEmpty()) {
+    <div style="color: #b00020; background: #fdecea; padding: 12px; border: 1px solid #f5c6cb; margin-bottom: 20px;">
+      <p style="margin: 0;"><strong>@errorMessage</strong></p>
+    </div>
+  }
+
+  @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
+    <h2>Results for #@hashtag (@posts.size() posts)</h2>
+
+    @if(posts.isEmpty()) {
+      <p>No posts returned for #@hashtag.</p>
+    } else {
+      @for(post <- posts) {
+        <div style="border: 1px solid #ccc; padding: 10px; margin-bottom: 10px;">
+          <p>
+            <strong>Author:</strong> @post.getAuthor() |
+            <strong>Published:</strong> @post.getCreatedAt() |
+            <strong>Language:</strong> @(if(post.getLanguage() != null) post.getLanguage() else "N/A") |
+            <strong>Visibility:</strong> @post.getVisibility()
+          </p>
+          <p>@post.getContent()</p>
+          @if(post.getUrl() != null) {
+            <p><a href="@post.getUrl()" target="_blank" rel="noopener noreferrer">Link to original Mastodon post</a></p>
+          }
+        </div>
+      }
+
+      @if(nextMaxId != null && !nextMaxId.isEmpty()) {
+        <div style="margin: 20px 0;">
+          <a href="/search?hashtag=@hashtag&maxId=@nextMaxId" style="padding: 8px 16px; border: 1px solid #333; text-decoration: none;">
+            Load More (Next Page) &rarr;
+          </a>
+        </div>
+      }
+    }
+  }
 }
