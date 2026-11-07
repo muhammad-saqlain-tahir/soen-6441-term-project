@@ -1,0 +1,28 @@
+@*
+ * Word statistics page: every unique word of the posts of a search, most frequent first.
+ *
+ * @param stats the word statistics of the search
+ * @author Saqlain Tahir
+ *@
+@(stats: models.WordStatistics)
+
+@main("Word statistics for #" + stats.hashtag()) {
+  <p><a href="@routes.HomeController.search(stats.hashtag(), stats.maxId())">&larr; Back to the results for #@stats.hashtag()</a></p>
+  <h1>Word statistics for #@stats.hashtag()</h1>
+  <p class="word-summary">@stats.postCount() posts, @stats.totalWords() words, @stats.words().size() unique words.</p>
+
+  @if(stats.words().isEmpty()) {
+    <p class="empty">No words found in the posts.</p>
+  } else {
+    <table class="words">
+      <thead>
+        <tr><th>Word</th><th>Occurrences</th></tr>
+      </thead>
+      <tbody>
+        @for(entry <- stats.words()) {
+          <tr><td>@entry.word()</td><td>@entry.count()</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+}

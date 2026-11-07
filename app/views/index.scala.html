@@ -29,7 +29,7 @@
   }
 
   @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
-    <h2>Results for #@hashtag (@posts.size() posts)</h2>
+    <h2>Results for <a href="@routes.HomeController.words(hashtag, "")" title="Word statistics">#@hashtag</a> (@posts.size() posts)</h2>
 
     @if(posts.isEmpty()) {
       <p>No posts returned for #@hashtag.</p>
