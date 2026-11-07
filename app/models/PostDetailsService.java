@@ -1,0 +1,47 @@
+package models;
+
+import java.util.Optional;
+import javax.inject.Inject;
+
+/**
+ * Builds the details of a post (the post and its readability) for the details page.
+ *
+ * <p>It holds the business logic so that the controller only has to coordinate. It does not
+ * depend on Play nor on Mastodon.
+ *
+ * <p>GenAI disclosure: this class was generated with GenAI (Claude) from the prompt
+ * "create PostRepository, PostDetailsService and the post details view", then reviewed by the author.
+ *
+ * @author Evan
+ */
+public class PostDetailsService {
+
+    private final PostRepository repository;
+    private final ReadabilityAnalyzer analyzer;
+
+    /**
+     * Creates the service.
+     *
+     * @param repository the source of cached posts
+     * @param analyzer   the readability analyzer
+     * @author Evan
+     */
+    @Inject
+    public PostDetailsService(PostRepository repository, ReadabilityAnalyzer analyzer) {
+        this.repository = repository;
+        this.analyzer = analyzer;
+    }
+
+    /**
+     * Finds a post and computes the readability of its content.
+     *
+     * @param id the Mastodon identifier of the post
+     * @return the details, or an empty optional if the post is not in the cache
+     * @author Evan
+     */
+    public Optional<PostDetails> getDetails(String id) {
+        return repository.findById(id)
+                .map(post -> new PostDetails(post, analyzer.analyze(post.getContent())));
+    }
+}
+

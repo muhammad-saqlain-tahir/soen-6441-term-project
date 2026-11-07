@@ -1,0 +1,16 @@
+@*
+ * Page shown when a post is not in the cache (HTTP 404).
+ *
+ * GenAI disclosure: generated with GenAI (Claude) from the prompt "create PostRepository,
+ * PostDetailsService and the post details view", then reviewed by the author.
+ *
+ * @@author Evan
+ *@
+@(id: String)
+
+@main("Post not found") {
+  <h1>Post not found</h1>
+  <p>The post "@id" is not available. Run a search again, then open the post from the results.</p>
+  <p><a href="/">&larr; Back to search</a></p>
+}
+
