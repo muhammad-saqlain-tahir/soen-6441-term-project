@@ -51,7 +51,7 @@ public class HomeController extends Controller {
         List<Post> emptyPosts = Collections.emptyList();
         StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
         return CompletableFuture.completedFuture(
-                ok(views.html.index.render("", Collections.emptyList(),emptyStatistics, "", ""))
+                ok(views.html.index.render("", Collections.emptyList(),emptyStatistics, "", "", ""))
         );
     }
 
@@ -77,7 +77,7 @@ public class HomeController extends Controller {
                 nextMaxId = posts.get(posts.size() - 1).getId();
             }
             StatisticalAnalyzer stats = StatisticalAnalyzer.analyze(posts);
-            return ok(views.html.index.render(cleanTag, posts, stats, nextMaxId, ""));
+            return ok(views.html.index.render(cleanTag, posts, stats, nextMaxId, "", cleanPointer(maxId)));
         })
         .exceptionally(ex -> {
             System.out.println("Error getting posts: " + ex.getMessage());
@@ -90,7 +90,8 @@ public class HomeController extends Controller {
                             java.util.Collections.emptyList(),
                             emptyStatistics,
                             "",
-                            errorMessage
+                            errorMessage,
+                            ""
                     )
             );
         });
@@ -140,7 +141,8 @@ public class HomeController extends Controller {
                                 Collections.emptyList(),
                                 emptyStatistics,
                                 "",
-                                "Unable to retrieve posts from Mastodon. Please try again later."
+                                "Unable to retrieve posts from Mastodon. Please try again later.",
+                                ""
                         )
                 ));
     }

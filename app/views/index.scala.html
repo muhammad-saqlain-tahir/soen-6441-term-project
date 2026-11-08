@@ -9,9 +9,11 @@
  * @param posts        The list of parsed Post objects retrieved from Mastodon.
  * @param nextMaxId    The pointer used to fetch the next page of older posts.
  * @param errorMessage An error message to display whether the API or service request fails.
+ * @param currentMaxId The pointer of the page currently shown ("" for the first page), so the word
+ *                     statistics link analyses exactly the posts on screen.
  * @author Team
  *@
-@(hashtag: String, posts: java.util.List[models.Post], statistics: models.StatisticalAnalyzer, nextMaxId: String, errorMessage: String)
+@(hashtag: String, posts: java.util.List[models.Post], statistics: models.StatisticalAnalyzer, nextMaxId: String, errorMessage: String, currentMaxId: String)
 
 @main("Mastodon Search") {
   <h1>Hashtag Search</h1>
@@ -41,7 +43,13 @@
   }
 
   @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
-    <h2>Results for <a href="@routes.HomeController.words(hashtag, "")" title="Word statistics">#@hashtag</a> (@posts.size() posts)</h2>
+    @if(!posts.isEmpty()) {
+      <p>
+        <a href="@routes.HomeController.words(hashtag, currentMaxId)">
+          Word stats
+        </a>
+      </p>
+    }
 
     @if(posts.isEmpty()) {
       <p>No posts returned for #@hashtag.</p>

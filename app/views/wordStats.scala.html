@@ -1,5 +1,9 @@
 @*
- * Word statistics page: every unique word of the posts of a search, most frequent first.
+ * Word statistics page: every unique word of the posts of a search, most frequent first, with
+ * summary cards, each word's rank, count and share of all words, and a frequency bar.
+ *
+ * GenAI disclosure: layout generated with GenAI (Claude) from the prompt "Do something better
+ * way to show word stats on frontend page", then reviewed by the author.
  *
  * @param stats the word statistics of the search
  * @author Saqlain Tahir
@@ -7,22 +11,45 @@
 @(stats: models.WordStatistics)
 
 @main("Word statistics for #" + stats.hashtag()) {
-  <p><a href="@routes.HomeController.search(stats.hashtag(), stats.maxId())">&larr; Back to the results for #@stats.hashtag()</a></p>
-  <h1>Word statistics for #@stats.hashtag()</h1>
-  <p class="word-summary">@stats.postCount() posts, @stats.totalWords() words, @stats.words().size() unique words.</p>
+  <div class="word-stats">
+    <p class="back-link"><a href="@routes.HomeController.search(stats.hashtag(), stats.maxId())">&larr; Back to the results for #@stats.hashtag()</a></p>
+    <h1>Word statistics for #@stats.hashtag()</h1>
 
-  @if(stats.words().isEmpty()) {
-    <p class="empty">No words found in the posts.</p>
-  } else {
-    <table class="words">
-      <thead>
-        <tr><th>Word</th><th>Occurrences</th></tr>
-      </thead>
-      <tbody>
-        @for(entry <- stats.words()) {
-          <tr><td>@entry.word()</td><td>@entry.count()</td></tr>
+    @defining(stats.totalWords()) { totalWords =>
+    @defining(stats.maxCount()) { maxCount =>
+      <div class="summary-cards">
+        <div class="card"><span class="card-value">@stats.postCount()</span><span class="card-label">posts analysed</span></div>
+        <div class="card"><span class="card-value">@totalWords</span><span class="card-label">words in total</span></div>
+        <div class="card"><span class="card-value">@stats.words().size()</span><span class="card-label">unique words</span></div>
+        @if(!stats.words().isEmpty()) {
+          <div class="card"><span class="card-value">@stats.words().get(0).word()</span><span class="card-label">most frequent word</span></div>
         }
-      </tbody>
-    </table>
-  }
+      </div>
+
+      @if(stats.words().isEmpty()) {
+        <p class="empty">No words found in the posts.</p>
+      } else {
+        <p class="table-hint">Every unique word, most frequent first. Share is the percentage of all words; bars are relative to the most frequent word.</p>
+        <table class="words">
+          <thead>
+            <tr><th class="rank">#</th><th>Word</th><th class="num">Count</th><th class="num">Share</th><th class="bar-col">Frequency</th></tr>
+          </thead>
+          <tbody>
+            @for(index <- 0 until stats.words().size()) {
+              @defining(stats.words().get(index)) { entry =>
+              <tr>
+                <td class="rank">@(index + 1)</td>
+                <td class="word">@entry.word()</td>
+                <td class="num">@entry.count()</td>
+                <td class="num">@models.WordStatistics.shareOf(entry, totalWords)</td>
+                <td class="bar-col"><span class="bar" style="width: @models.WordStatistics.barWidthOf(entry, maxCount)%"></span></td>
+              </tr>
+              }
+            }
+          </tbody>
+        </table>
+      }
+    }
+    }
+  </div>
 }

@@ -1,0 +1,19 @@
+/* Word statistics page */
+.word-stats { max-width: 860px; margin: 0 auto; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.word-stats .back-link { margin-bottom: 4px; }
+.summary-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 20px; }
+.summary-cards .card { flex: 1 1 150px; background: #f4f6f8; border: 1px solid #d8dde3; border-radius: 8px; padding: 12px 16px; }
+.summary-cards .card-value { display: block; font-size: 1.6em; font-weight: 700; color: #3b2e8f; overflow-wrap: anywhere; }
+.summary-cards .card-label { color: #5d6475; font-size: 0.9em; }
+.word-stats .table-hint { color: #5d6475; font-size: 0.9em; }
+.word-stats .empty { padding: 12px; border: 1px dashed #ccc; border-radius: 6px; color: #5d6475; }
+table.words { width: 100%; border-collapse: collapse; }
+table.words th, table.words td { padding: 6px 10px; border-bottom: 1px solid #e5e8ec; text-align: left; }
+table.words thead th { position: sticky; top: 0; background: #fff; border-bottom: 2px solid #cfd5dc; }
+table.words tbody tr:nth-child(even) { background: #fafbfc; }
+table.words tbody tr:hover { background: #eef0fb; }
+table.words .rank { width: 3em; color: #8a90a0; text-align: right; }
+table.words .num { text-align: right; font-variant-numeric: tabular-nums; width: 6em; }
+table.words .word { font-weight: 600; overflow-wrap: anywhere; }
+table.words .bar-col { width: 35%; }
+table.words .bar { display: block; height: 10px; border-radius: 5px; background: #6c5ce7; min-width: 2px; }
