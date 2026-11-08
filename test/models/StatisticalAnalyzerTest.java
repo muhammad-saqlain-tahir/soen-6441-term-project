@@ -78,14 +78,14 @@ public class StatisticalAnalyzerTest {
     public void testPostsPartition() {
         List<Post> soccerPosts = setupPostsList();
 
-        StatisticalAnalyzer soocerStats = StatisticalAnalyzer.analyze(soccerPosts);
+        StatisticalAnalyzer soccerStats = StatisticalAnalyzer.analyze(soccerPosts);
 
-        assertEquals(6, soocerStats.getTotalPosts());
-        assertEquals(3, soocerStats.getPositivePosts());
-        assertEquals(1, soocerStats.getNegativePosts());
-        assertEquals(2, soocerStats.getNeutralPosts());
-        assertEquals(4, soocerStats.getNumberUniqueAuthors());
-        assertEquals(2, soocerStats.getNumberDistinctLanguages());
+        assertEquals(6, soccerStats.getTotalPosts());
+        assertEquals(3, soccerStats.getPositivePosts());
+        assertEquals(1, soccerStats.getNegativePosts());
+        assertEquals(2, soccerStats.getNeutralPosts());
+        assertEquals(4, soccerStats.getNumberUniqueAuthors());
+        assertEquals(2, soccerStats.getNumberDistinctLanguages());
     }
     
 }
