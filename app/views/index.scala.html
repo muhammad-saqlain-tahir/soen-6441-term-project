@@ -62,7 +62,24 @@
             <strong>Language:</strong> @(if(post.getLanguage() != null) post.getLanguage() else "N/A") |
             <strong>Visibility:</strong> @post.getVisibility()
           </p>
-          <p>@post.getContent()</p>
+
+            <p>@post.getContent()</p>
+
+            @defining(post.getSentiment()) { sentiment =>
+            <p>
+                <strong>Sentiment:</strong>
+
+                @if(sentiment == models.SentimentAnalyzer.Sentiment.HAPPY) {
+                :-) }
+
+                @if(sentiment == models.SentimentAnalyzer.Sentiment.SAD) {
+                :-( }
+
+                @if(sentiment == models.SentimentAnalyzer.Sentiment.NEUTRAL) {
+                :-| }
+            </p>
+            }
+
           @if(post.getUrl() != null) {
             <p><a href="@post.getUrl()" target="_blank" rel="noopener noreferrer">Link to original Mastodon post</a></p>
           }

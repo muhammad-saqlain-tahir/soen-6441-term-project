@@ -48,4 +48,17 @@ public class Post {
     public String getContent() { return content; }
     public String getUrl() { return url; }
     public String getVisibility() { return visibility; }
+
+    /**
+     * Calculates the sentiment of this post's clean text.
+     *
+     * @return the post's happy/sad/neutral sentiment
+     * @author Sami Khalayli
+     */
+    public SentimentAnalyzer.Sentiment getSentiment() {
+        SentimentAnalyzer.Sentiment sentiment =
+                SentimentAnalyzer.analyzePostContent(content);
+
+        return sentiment;
+    }
 }
