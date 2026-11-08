@@ -1,5 +1,6 @@
 package controllers;
 
+import models.AuthorStatsAnalyzer;
 import models.MastodonService;
 import models.Post;
 import models.PostCache;
@@ -134,6 +135,37 @@ public class HomeController extends Controller {
         return cachedPosts(cleanTag, pointer)
                 .thenApply(posts -> ok(views.html.wordStats.render(
                         WordStatsAnalyzer.analyze(cleanTag, pointer, posts))))
+                .exceptionally(ex -> status(
+                        503,
+                        views.html.index.render(
+                                cleanTag,
+                                Collections.emptyList(),
+                                emptyStatistics,
+                                "",
+                                "Unable to retrieve posts from Mastodon. Please try again later.",
+                                ""
+                        )
+                ));
+    }
+
+    /**
+     * Shows author counts for the selected page of posts.
+     *
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to check if my code is working</p>
+     *
+     * @param hashtag the hashtag searched
+     * @param maxId pointer ID of the page, or an empty string for the first page
+     * @return the author analysis page, or the search page with an error (503)
+     * @author Thomas
+     */
+    public CompletionStage<Result> authors(String hashtag, String maxId) {
+        String cleanTag = cleanTag(hashtag);
+        String pointer = cleanPointer(maxId);
+        List<Post> emptyPosts = Collections.emptyList();
+        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
+        return cachedPosts(cleanTag, pointer)
+                .thenApply(posts -> ok(views.html.authorStats.render(
+                        AuthorStatsAnalyzer.analyze(cleanTag, pointer, posts))))
                 .exceptionally(ex -> status(
                         503,
                         views.html.index.render(

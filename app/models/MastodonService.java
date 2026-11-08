@@ -29,6 +29,32 @@ public class MastodonService {
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
+    private final String baseUrlOverride;
+    private final String accessTokenOverride;
+
+    /**
+     * Creates the service using the local environment file for its Mastodon settings.
+     *
+     * @author Thomas
+     */
+    public MastodonService() {
+        this(null, null);
+    }
+
+    /**
+     * Creates the service with explicit settings, mainly for local HTTP tests.
+     *
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to find a small test seam for this client.</p>
+     * <p><strong>Prompt summary:</strong> Add a package-private constructor with a base URL and token so tests can use a local server.</p>
+     *
+     * @param baseUrl Mastodon server URL
+     * @param accessToken optional bearer token
+     * @author Thomas
+     */
+    MastodonService(String baseUrl, String accessToken) {
+        this.baseUrlOverride = baseUrl;
+        this.accessTokenOverride = accessToken;
+    }
 
     /**
      * Async acquires 40 posts for a given hashtag.
@@ -52,11 +78,18 @@ public class MastodonService {
 
 
         try {
-            Properties env = loadEnvProperties();
-            String mastodonUrl = env.getProperty("MASTODON_BASE_URL", "");
-            String mastodonToken = env.getProperty("MASTODON_ACCESS_TOKEN", "");
-            String mastodonClientID = env.getProperty("MASTODON_CLIENT_ID", "");
-            String mastodonClientSecret = env.getProperty("MASTODON_CLIENT_SECRET", "");
+            String mastodonUrl;
+            String mastodonToken;
+            if (baseUrlOverride == null) {
+                Properties env = loadEnvProperties();
+                mastodonUrl = env.getProperty("MASTODON_BASE_URL", "");
+                mastodonToken = env.getProperty("MASTODON_ACCESS_TOKEN", "");
+                String mastodonClientID = env.getProperty("MASTODON_CLIENT_ID", "");
+                String mastodonClientSecret = env.getProperty("MASTODON_CLIENT_SECRET", "");
+            } else {
+                mastodonUrl = baseUrlOverride;
+                mastodonToken = accessTokenOverride;
+            }
 
 
             String encodedTag = URLEncoder.encode(hashtag, StandardCharsets.UTF_8);
@@ -70,7 +103,7 @@ public class MastodonService {
                     .header("Accept", "application/json")
                     .GET();
 
-            if (!mastodonToken.isEmpty()) {
+            if (mastodonToken != null && !mastodonToken.isEmpty()) {
                 requestBuilder.header("Authorization", "Bearer " + mastodonToken);
             }
 
