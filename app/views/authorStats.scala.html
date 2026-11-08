@@ -1,0 +1,49 @@
+@*
+ * Shows how many posts each account wrote on the selected search page.
+ *
+ * <p><strong>GenAI disclosure:</strong> I used ChatGPT to lay out the ranking with the existing Word Stats styles.</p>
+ * <p><strong>Prompt summary:</strong> How you recommand to show ranked authors for this page and keep the hashtag and maxId in the back link?</p>
+ *
+ * @param stats the author statistics of the search
+ * @author Thomas
+ *@
+@(stats: models.AuthorStatistics)
+
+@main("Author analysis for #" + stats.hashtag()) {
+  <div class="word-stats">
+    <p class="back-link"><a href="@routes.HomeController.search(stats.hashtag(), stats.maxId())">&larr; Back to the results for #@stats.hashtag()</a></p>
+    <h1>Author analysis for #@stats.hashtag()</h1>
+
+    <div class="summary-cards">
+      <div class="card"><span class="card-value">@stats.postCount()</span><span class="card-label">posts analysed</span></div>
+      <div class="card"><span class="card-value">@stats.authors().size()</span><span class="card-label">unique authors</span></div>
+      @if(!stats.authors().isEmpty()) {
+        <div class="card"><span class="card-value">@stats.authors().get(0).author()</span><span class="card-label">most active author</span></div>
+      }
+    </div>
+
+    @if(stats.authors().isEmpty()) {
+      <p class="empty">No authors found in these posts.</p>
+    } else {
+      <p class="table-hint">Every author, most posts first.</p>
+      <table class="words">
+        <thead>
+          <tr><th class="rank">#</th><th>Author</th><th class="num">Posts</th></tr>
+        </thead>
+        <tbody>
+          @for(index <- 0 until stats.authors().size()) {
+            @defining(stats.authors().get(index)) { entry =>
+              <tr>
+                <td class="rank">@(index + 1)</td>
+                <td class="word">@entry.author()</td>
+                <td class="num">@entry.count()</td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    }
+
+    <p><a href="@routes.HomeController.words(stats.hashtag(), stats.maxId())">Word stats</a></p>
+  </div>
+}

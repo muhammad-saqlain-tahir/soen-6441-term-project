@@ -46,9 +46,16 @@
 
   @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
     @if(!posts.isEmpty()) {
+      @* GenAI disclosure: I used ChatGPT to add this link while keeping the page pointer.
+         Prompt summary: Add an author analysis link beside Word Stats and pass hashtag and maxId.
+      *@
       <p>
         <a href="@routes.HomeController.words(hashtag, currentMaxId)">
           Word stats
+        </a>
+        ·
+        <a href="@routes.HomeController.authors(hashtag, currentMaxId)" title="Author analysis">
+          Author analysis
         </a>
       </p>
     }
