@@ -1,5 +1,114 @@
 package models;
 
+import java.util.List;
+import java.util.stream.Collectors;
+import models.SentimentAnalyzer.Sentiment;
+
+
+/**
+ * This class calculates the number of negative, neutral and positive posts.
+ *
+ * @author Alessandro Tiseo
+ */
 public class StatisticalAnalyzer {
-    
+
+    private final int totalPosts;
+    private final int positivePosts;
+    private final int negativePosts;
+    private final int neutralPosts;
+
+    /**
+     * Constructor for StatisticalAnalyzer.
+     *
+     * @param totalPosts    total number of posts
+     * @param positivePosts number of posts that are positive
+     * @param negativePosts number of posts that are negative
+     * @param neutralPosts  number of posts that are neutral
+     * @author Alessandro Tiseo
+     */
+    public StatisticalAnalyzer(int totalPosts, int positivePosts, int negativePosts, int neutralPosts) {
+        this.totalPosts = totalPosts;
+        this.positivePosts = positivePosts;
+        this.negativePosts = negativePosts;
+        this.neutralPosts = neutralPosts;
+    }
+
+    /**
+     * This method manipulates a list of posts into total, positive, negative and neutral counts
+     * using Java Stream operations.
+     *
+     * @param posts the list of posts
+     * @return a StatisticalAnalyzer with the number of total post and positive, negative and neutral.
+     * @author Alessandro Tiseo
+     */
+    public static StatisticalAnalyzer analyze(List<Post> posts) {
+       if (posts == null) {
+            return new StatisticalAnalyzer(0, 0, 0, 0);
+        }
+
+        List<Sentiment> sentiments = posts.stream()
+                .filter(post -> post != null)
+                .map(post -> post.getContent())
+                .map(SentimentAnalyzer::analyzePostContent)
+                .collect(Collectors.toList());
+
+        int total = sentiments.size();
+
+        int numberPositivePost = sentiments.stream()
+                .filter(s -> s == Sentiment.HAPPY)
+                .collect(Collectors.toList())
+                .size();
+
+        int numberNegativePost = sentiments.stream()
+                .filter(s -> s == Sentiment.SAD)
+                .collect(Collectors.toList())
+                .size();
+
+        int numberNeutralPost = sentiments.stream()
+                .filter(s -> s == Sentiment.NEUTRAL)
+                .collect(Collectors.toList())
+                .size();
+
+        return new StatisticalAnalyzer(total, numberPositivePost , numberNegativePost, numberNeutralPost);
+    }
+
+    /**
+     * Total number of posts retrieved.
+     *
+     * @return total post (int)
+     * @author Alessandro Tiseo
+     */
+    public int getTotalPosts() {
+        return totalPosts;
+    }
+
+    /**
+     * Total number of positive posts.
+     *
+     * @return positive post (int)
+     * @author Alessandro Tiseo
+     */
+    public int getPositivePosts() {
+        return positivePosts;
+    }
+
+    /**
+     * Total number of negative posts.
+     *
+     * @return negative post (int)
+     * @author Alessandro Tiseo
+     */
+    public int getNegativePosts() {
+        return negativePosts;
+    }
+
+    /**
+     * Total number of neutral posts.
+     *
+     * @return neutral post (int)
+     * @author Alessandro Tiseo
+     */
+    public int getNeutralPosts() {
+        return neutralPosts;
+    }
 }

@@ -4,6 +4,7 @@ import models.MastodonService;
 import models.Post;
 import models.PostCache;
 import models.WordStatsAnalyzer;
+import models.StatisticalAnalyzer;
 import play.mvc.Controller;
 import play.mvc.Result;
 
@@ -47,8 +48,10 @@ public class HomeController extends Controller {
      * @author Team
      */
     public CompletionStage<Result> index() {
+        List<Post> emptyPosts = Collections.emptyList();
+        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
         return CompletableFuture.completedFuture(
-                ok(views.html.index.render("", Collections.emptyList(), "", ""))
+                ok(views.html.index.render("", Collections.emptyList(),emptyStatistics, "", ""))
         );
     }
 
@@ -63,7 +66,8 @@ public class HomeController extends Controller {
      */
     public CompletionStage<Result> search(String hashtag, String maxId) {
         String cleanTag = cleanTag(hashtag);
-
+        List<Post> emptyPosts = Collections.emptyList();
+        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
        
     return cachedPosts(cleanTag, maxId)
         .thenApply(posts -> {
@@ -72,9 +76,8 @@ public class HomeController extends Controller {
             if (!posts.isEmpty()) {
                 nextMaxId = posts.get(posts.size() - 1).getId();
             }
-            
-            
-            return ok(views.html.index.render(cleanTag, posts, nextMaxId, ""));
+            StatisticalAnalyzer stats = StatisticalAnalyzer.analyze(posts);
+            return ok(views.html.index.render(cleanTag, posts, stats, nextMaxId, ""));
         })
         .exceptionally(ex -> {
             System.out.println("Error getting posts: " + ex.getMessage());
@@ -85,6 +88,7 @@ public class HomeController extends Controller {
                     views.html.index.render(
                             cleanTag,
                             java.util.Collections.emptyList(),
+                            emptyStatistics,
                             "",
                             errorMessage
                     )
@@ -124,6 +128,8 @@ public class HomeController extends Controller {
     public CompletionStage<Result> words(String hashtag, String maxId) {
         String cleanTag = cleanTag(hashtag);
         String pointer = cleanPointer(maxId);
+        List<Post> emptyPosts = Collections.emptyList();
+        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
         return cachedPosts(cleanTag, pointer)
                 .thenApply(posts -> ok(views.html.wordStats.render(
                         WordStatsAnalyzer.analyze(cleanTag, pointer, posts))))
@@ -132,6 +138,7 @@ public class HomeController extends Controller {
                         views.html.index.render(
                                 cleanTag,
                                 Collections.emptyList(),
+                                emptyStatistics,
                                 "",
                                 "Unable to retrieve posts from Mastodon. Please try again later."
                         )
