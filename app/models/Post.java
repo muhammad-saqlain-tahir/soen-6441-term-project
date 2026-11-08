@@ -1,6 +1,9 @@
 package models;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 public class Post {
     // TODO: Discuss handling nullable language/url with the team:
@@ -34,6 +37,13 @@ public class Post {
     public String getId() { return id; }
     public String getAuthor() { return author; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getFormattedCreatedAt() {
+      DateTimeFormatter formatter = DateTimeFormatter
+          .ofPattern("MMM dd, yyyy hh:mm a", Locale.ENGLISH)
+          .withZone(ZoneId.of("America/Toronto"));
+
+      return formatter.format(createdAt);
+    }
     public String getLanguage() { return language; }
     public String getContent() { return content; }
     public String getUrl() { return url; }

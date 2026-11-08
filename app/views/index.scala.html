@@ -50,7 +50,7 @@
         <div style="border: 1px solid #ccc; padding: 10px; margin-bottom: 10px;">
           <p>
             <strong>Author:</strong> @post.getAuthor() |
-            <strong>Published:</strong> @post.getCreatedAt() |
+            <strong>Published:</strong> @post.getFormattedCreatedAt() |
             <strong>Language:</strong> @(if(post.getLanguage() != null) post.getLanguage() else "N/A") |
             <strong>Visibility:</strong> @post.getVisibility()
           </p>
