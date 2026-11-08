@@ -76,7 +76,6 @@ public class HomeController extends Controller {
             if (!posts.isEmpty()) {
                 nextMaxId = posts.get(posts.size() - 1).getId();
             }
-            
             StatisticalAnalyzer stats = StatisticalAnalyzer.analyze(posts);
             return ok(views.html.index.render(cleanTag, posts, stats, nextMaxId, ""));
         })
