@@ -24,14 +24,15 @@ public class StatisticalAnalyzerTest {
      */
     public static List<Post> setupPostsList() {
         Post post1 = new Post("1", "Maldini", Instant.parse("2026-11-03T10:00:00Z"), "ita", "Football teams achievements", "https://mastodon.social/Maldini", "public");
-        Post post2 = new Post("2", "Baggio", Instant.parse("2026-11-03T11:00:00Z"), "ita", "Great teams :)", "https://mastodon.social/Baggio", "public");
+        Post post2 = new Post("2", "Maldini", Instant.parse("2026-11-03T11:00:00Z"), "ita", "Great teams :)", "https://mastodon.social/Maldini2", "public");
         Post post3 = new Post("3", "Pirlo", Instant.parse("2026-10-03T12:00:00Z"), "ita", "Awesome win today :)", "https://mastodon.social/Pirlo", "public");
         Post post4 = new Post("4", "Buffon", Instant.parse("2026-11-03T13:00:00Z"), "ita", "Terrible awful loss :(", "https://mastodon.social/Buffon", "public");
         Post post5 = new Post("5", "Ronaldo", Instant.parse("2026-11-03T14:00:00Z"), "prt", "Training session scheduled for tomorrow", "https://mastodon.social/Ronaldo", "public");
         Post post6 = null;
+        Post post7 = new Post("7", null, Instant.parse("2026-11-03T15:00:00Z"), null, "Next match is on Sunday", "https://mastodon.social/league", "public");
 
 
-        List<Post> soccerPosts = Arrays.asList(post1, post2, post3, post4, post5, post6);
+        List<Post> soccerPosts = Arrays.asList(post1, post2, post3, post4, post5, post6, post7);
 
         return soccerPosts;
     }
@@ -48,6 +49,8 @@ public class StatisticalAnalyzerTest {
         assertEquals(0, statistical.getPositivePosts());
         assertEquals(0, statistical.getNegativePosts());
         assertEquals(0, statistical.getNeutralPosts());
+        assertEquals(0, statistical.getNumberUniqueAuthors());
+        assertEquals(0, statistical.getNumberDistinctLanguages());
     }
 
     /**
@@ -63,9 +66,11 @@ public class StatisticalAnalyzerTest {
         assertEquals(0, statistical.getPositivePosts());
         assertEquals(0, statistical.getNegativePosts());
         assertEquals(0, statistical.getNeutralPosts());
+        assertEquals(0, statistical.getNumberUniqueAuthors());
+        assertEquals(0, statistical.getNumberDistinctLanguages());
     }
     /**
-     * Equivalence Partition 3: Verifies the list of post objects on the number of total, positive, negative and neutral posts.
+     * Equivalence Partition 3: Verifies the list of post objects on the number of total, positive, negative, neutral posts, unique authors and distinct languages.
      *
      * @author Alessandro Tiseo
      */
@@ -75,10 +80,12 @@ public class StatisticalAnalyzerTest {
 
         StatisticalAnalyzer soocerStats = StatisticalAnalyzer.analyze(soccerPosts);
 
-        assertEquals(5, soocerStats.getTotalPosts());
+        assertEquals(6, soocerStats.getTotalPosts());
         assertEquals(3, soocerStats.getPositivePosts());
         assertEquals(1, soocerStats.getNegativePosts());
-        assertEquals(1, soocerStats.getNeutralPosts());
+        assertEquals(2, soocerStats.getNeutralPosts());
+        assertEquals(4, soocerStats.getNumberUniqueAuthors());
+        assertEquals(2, soocerStats.getNumberDistinctLanguages());
     }
     
 }

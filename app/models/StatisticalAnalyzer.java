@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 import models.SentimentAnalyzer.Sentiment;
 
-
 /**
  * This class calculates the number of negative, neutral and positive posts.
  *
@@ -16,6 +15,8 @@ public class StatisticalAnalyzer {
     private final int positivePosts;
     private final int negativePosts;
     private final int neutralPosts;
+    private final int numberUniqueAuthors;
+    private final int numberDistinctLanguages;
 
     /**
      * Constructor for StatisticalAnalyzer.
@@ -24,26 +25,30 @@ public class StatisticalAnalyzer {
      * @param positivePosts number of posts that are positive
      * @param negativePosts number of posts that are negative
      * @param neutralPosts  number of posts that are neutral
+     * @param numberUniqueAuthors number of unique/distinct authors
+     * @param numberDistinctLanguages number of unique/distinct languages
      * @author Alessandro Tiseo
      */
-    public StatisticalAnalyzer(int totalPosts, int positivePosts, int negativePosts, int neutralPosts) {
+    public StatisticalAnalyzer(int totalPosts, int positivePosts, int negativePosts, int neutralPosts, int numberUniqueAuthors, int numberDistinctLanguages) {
         this.totalPosts = totalPosts;
         this.positivePosts = positivePosts;
         this.negativePosts = negativePosts;
         this.neutralPosts = neutralPosts;
+        this.numberUniqueAuthors  = numberUniqueAuthors ;
+        this.numberDistinctLanguages = numberDistinctLanguages;
     }
 
     /**
-     * This method manipulates a list of posts into total, positive, negative and neutral counts
+     * This method manipulates a list of posts into total, positive, negative, neutral counts, unique authors and distinct languages
      * using Java Stream operations.
      *
      * @param posts the list of posts
-     * @return a StatisticalAnalyzer with the number of total post and positive, negative and neutral.
+     * @return a StatisticalAnalyzer with the number of total post and positive, negative, neutral, unique authors and distinct languages.
      * @author Alessandro Tiseo
      */
     public static StatisticalAnalyzer analyze(List<Post> posts) {
        if (posts == null) {
-            return new StatisticalAnalyzer(0, 0, 0, 0);
+            return new StatisticalAnalyzer(0, 0, 0, 0, 0, 0);
         }
 
         List<Sentiment> sentiments = posts.stream()
@@ -69,7 +74,24 @@ public class StatisticalAnalyzer {
                 .collect(Collectors.toList())
                 .size();
 
-        return new StatisticalAnalyzer(total, numberPositivePost , numberNegativePost, numberNeutralPost);
+        int numberUniqueAuthors = posts.stream()
+                .filter(post -> post != null)
+                .map(Post::getAuthor)
+                .filter(author -> author != null)
+                .collect(Collectors.toSet())
+                .size();
+
+        int numberDistinctLanguages = posts.stream()
+                .filter(post -> post != null)
+                .map(Post::getLanguage)
+                .filter(language -> language != null)
+                .distinct()
+                .collect(Collectors.toList())
+                .size();
+
+
+
+        return new StatisticalAnalyzer(total, numberPositivePost , numberNegativePost, numberNeutralPost, numberUniqueAuthors, numberDistinctLanguages);
     }
 
     /**
@@ -110,5 +132,25 @@ public class StatisticalAnalyzer {
      */
     public int getNeutralPosts() {
         return neutralPosts;
+    }
+
+    /**
+     * Total number of unique authors.
+     *
+     * @return number of unique authors (int)
+     * @author Alessandro Tiseo
+     */
+    public int getNumberUniqueAuthors() {
+        return numberUniqueAuthors;
+    }
+
+    /**
+     * Total number of distinct languages.
+     *
+     * @return number of distinct languages (int)
+     * @author Alessandro Tiseo
+     */
+    public int getNumberDistinctLanguages() {
+        return numberDistinctLanguages;
     }
 }
