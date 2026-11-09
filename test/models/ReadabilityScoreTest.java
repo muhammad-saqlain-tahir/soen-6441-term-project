@@ -8,7 +8,9 @@ import org.junit.Test;
  * Unit tests of {@link ReadabilityScore#getReadingEaseLevel()}, one test per Flesch band
  * (including the band limits) plus the "no text" case.
  *
- * <p>GenAI disclosure: generated with GenAI (Claude).
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */

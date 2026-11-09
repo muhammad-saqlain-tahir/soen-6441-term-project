@@ -4,6 +4,8 @@ import models.AuthorStatsAnalyzer;
 import models.MastodonService;
 import models.Post;
 import models.PostCache;
+import models.PostDetailsService;
+import models.ReadabilityAnalyzer;
 import models.WordStatsAnalyzer;
 import models.StatisticalAnalyzer;
 import play.mvc.Controller;
@@ -27,6 +29,7 @@ public class HomeController extends Controller {
 
     private final MastodonService mastodonService;
     private final PostCache postCache;
+    private final PostDetailsService postDetailsService;
 
     /**
      * Constructor for a variable to call when loading posts.
@@ -40,6 +43,7 @@ public class HomeController extends Controller {
     public HomeController(MastodonService mastodonService, PostCache postCache) {
         this.mastodonService = mastodonService;
         this.postCache = postCache;
+        this.postDetailsService = new PostDetailsService(postCache, new ReadabilityAnalyzer());
     }
 
     /**
@@ -177,6 +181,27 @@ public class HomeController extends Controller {
                                 ""
                         )
                 ));
+    }
+
+    /**
+     * Asynchronously renders the details and readability scores of a cached post, or a 404
+     * page if the post is not in the cache.
+     *
+     * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+     * clarify the project requirements and expected MVC architecture, and look up Play Framework
+     * and Mastodon API conventions.</p>
+     *
+     * @param id the Mastodon identifier of the post
+     * @return a CompletionStage with 200 OK and the post details, or 404 Not Found
+     * @author Evan
+     */
+    public CompletionStage<Result> postDetails(String id) {
+        String cleanId = cleanPointer(id);
+        return CompletableFuture.completedFuture(
+                postDetailsService.getDetails(cleanId)
+                        .map(details -> ok(views.html.postDetails.render(details)))
+                        .orElseGet(() -> notFound(views.html.postNotFound.render(cleanId)))
+        );
     }
 
     /**

@@ -10,7 +10,9 @@ import org.junit.Test;
  * Unit tests of {@link ReadabilityAnalyzer} and {@link ReadabilityScore}, organised by
  * equivalence class (empty input, simple sentences, silent "e", URLs, several texts).
  *
- * <p>GenAI disclosure: generated with GenAI (Claude), expected values computed by hand.
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */
@@ -199,6 +201,32 @@ public class ReadabilityAnalyzerTest {
     @Test
     public void analyzeAllWithNoTextGivesEmptyScore() {
         assertEmpty(analyzer.analyzeAll(Collections.emptyList()));
+    }
+
+    /**
+     * A null list of posts gives an empty score.
+     *
+     * @author Evan
+     */
+    @Test
+    public void analyzePostsWithNullListGivesEmptyScore() {
+        assertEmpty(analyzer.analyzePosts(null));
+    }
+
+    /**
+     * A list of posts combines their contents and ignores null posts.
+     *
+     * @author Evan
+     */
+    @Test
+    public void analyzePostsCombinesPostContents() {
+        Post p1 = new Post("1", "alice", java.time.Instant.parse("2026-11-01T10:00:00Z"), "en", "The cat sat.", "https://example.com/1", "public");
+        Post p2 = new Post("2", "bob", java.time.Instant.parse("2026-11-01T11:00:00Z"), "en", "I am.", "https://example.com/2", "public");
+        ReadabilityScore score = analyzer.analyzePosts(Arrays.asList(p1, null, p2));
+        assertEquals(5, score.getWordCount());
+        assertEquals(2, score.getSentenceCount());
+        assertEquals(5, score.getSyllableCount());
+        assertEquals(119.6975, score.getFleschReadingEase(), DELTA);
     }
 }
 

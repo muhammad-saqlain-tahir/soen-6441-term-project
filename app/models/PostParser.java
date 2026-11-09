@@ -23,10 +23,9 @@ public class PostParser {
      * <p>Expects the required fields to be present with their documented
      * types. JSON null is accepted for language and URL.</p>
      *
-     * <p>Author: Sami Khalayli.</p>
-     *
      * @param postNode one Mastodon status object
      * @return the parsed post with HTML converted into readable text
+     * @author Sami Khalayli
      */
 
     public static Post parse(JsonNode postNode){

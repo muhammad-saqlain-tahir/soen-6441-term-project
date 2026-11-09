@@ -116,7 +116,7 @@ public class PostParserTest {
      * Also verifies that HTML markup is removed and HTML entities
      * are decoded.</p>
      *
-     * <p>Author: Sami Khalayli.</p>
+     * @author Sami Khalayli
      */
 
     @Test
@@ -146,7 +146,7 @@ public class PostParserTest {
      * Verifies that explicit JSON null values for language and URL
      * are preserved as Java nulls in the parsed Post.
      *
-     * <p>Author: Sami Khalayli.</p>
+     * @author Sami Khalayli
      */
     @Test
     public void parsesNullLanguageAndUrl(){
@@ -162,7 +162,7 @@ public class PostParserTest {
      * Verifies that HTML-to-text conversion preserves sentiment signals,
      * including emojis and emoticons, and separates paragraph text.
      *
-     * <p>Author: Sami Khalayli.</p>
+     * @author Sami Khalayli
      */
     @Test
     public void parsesSentiment(){

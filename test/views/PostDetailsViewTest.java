@@ -16,7 +16,9 @@ import play.test.WithApplication;
 /**
  * Rendering tests of the post details and "post not found" templates.
  *
- * <p>GenAI disclosure: generated with GenAI (Claude).
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */
