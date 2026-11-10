@@ -7,6 +7,16 @@ MAWA is a Play Framework (Java) web application that retrieves public Mastodon p
 - **Author Analysis** — ranked list of authors contributing the most posts on the current search page (Thomas).
 - **Word Statistics** — frequency-ordered table of all unique words across the retrieved posts using Java Streams (Saqlain Tahir).
 
+## Team & Individual Parts
+
+| Team Member | Individual Part |
+|---|---|
+| Muhammad Saqlain Tahir | Word Stats |
+| Thomas Carlet | Author Analysis |
+| Sami Khalayli | Sentiment Analysis |
+| Alessandro Tiseo | Statistical Analysis |
+| Evan Grabe | Post Readability |
+
 ---
 
 ## 1. Prerequisites & Installation
