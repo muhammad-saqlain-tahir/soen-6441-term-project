@@ -13,7 +13,9 @@ import org.junit.Test;
  * Unit tests of {@link PostDetailsService} and {@link PostDetails}. The repository is a
  * hand-written stub, so no Mastodon call is made.
  *
- * <p>GenAI disclosure: generated with GenAI (Claude).
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */

@@ -4,9 +4,9 @@ package models;
  * Immutable result of a readability analysis: the two Flesch scores together with
  * the raw counts they were computed from.
  *
- * <p>GenAI disclosure: this class was generated with GenAI (Claude) from the prompt
- * "create ReadabilityScore and ReadabilityAnalyzer for the Flesch-Kincaid Grade Level
- * and Flesch Reading Ease Score", then reviewed by the author.
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */

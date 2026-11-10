@@ -19,6 +19,10 @@ import java.util.stream.Collectors;
  * <p>This class is pure (no Play or Mastodon dependency) so it stays valid for both the
  * REST version and the future streaming version of the application.
  *
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
+ *
  * @author Evan
  */
 public class ReadabilityAnalyzer {
@@ -67,6 +71,24 @@ public class ReadabilityAnalyzer {
      */
     public ReadabilityScore analyzeAll(List<String> texts) {
         return analyze(texts.stream().filter(Objects::nonNull).collect(Collectors.joining("\n")));// we join the post but hat a "\n" to make sur each sentence is counted correctly
+    }
+
+    /**
+     * Analyses the contents of a list of posts as one single corpus (used for the overview
+     * of a search).
+     *
+     * @param posts the posts to analyse; may be {@code null}, and {@code null} elements are ignored
+     * @return the readability score of all the posts together
+     * @author Evan
+     */
+    public ReadabilityScore analyzePosts(List<Post> posts) {
+        if (posts == null) {
+            return new ReadabilityScore(0, 0, 0, 0, 0);
+        }
+        return analyzeAll(posts.stream()
+                .filter(Objects::nonNull)
+                .map(Post::getContent)
+                .collect(Collectors.toList()));
     }
 
     /**

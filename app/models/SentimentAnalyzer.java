@@ -79,13 +79,24 @@ public class SentimentAnalyzer {
                     .map(signal -> signal.toLowerCase(Locale.ROOT))
                     .collect(Collectors.toCollection(HashSet::new));
 
+    /**
+     * Sentiment classification categories for a post.
+     *
+     * @author Sami Khalayli
+     */
     public enum Sentiment {
         HAPPY,
         SAD,
         NEUTRAL
     }
 
-
+    /**
+     * Loads a set of lowercase tokens from a classpath lexicon file.
+     *
+     * @param path classpath resource path
+     * @return the loaded set of words
+     * @author Sami Khalayli
+     */
     public static Set<String> readSetFromFile(String path) {
         try (InputStream inputStream = SentimentAnalyzer.class.getResourceAsStream(path)) {
 
@@ -141,7 +152,7 @@ public class SentimentAnalyzer {
      * @param postContent the clean text to tokenize
      * @return a stream of extracted tokens
      * @throws NullPointerException if postContent is null
-     *
+     * @author Sami Khalayli
      */
     public static Stream<String> contentToStream(String postContent) {
         Objects.requireNonNull(postContent, "postContent must not be null");

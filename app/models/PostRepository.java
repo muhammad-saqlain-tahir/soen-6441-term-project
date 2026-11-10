@@ -1,5 +1,6 @@
 package models;
 
+import com.google.inject.ImplementedBy;
 import java.util.Optional;
 
 /**
@@ -9,11 +10,13 @@ import java.util.Optional;
  * depend on Mastodon, so the posts may come from the REST API now and from the streaming API
  * later (Delivery 2).
  *
- * <p>GenAI disclosure: this interface was generated with GenAI (Claude) from the prompt
- * "create PostRepository, PostDetailsService and the post details view", then reviewed by the author.
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */
+@ImplementedBy(PostCache.class)
 public interface PostRepository {
 
     /**

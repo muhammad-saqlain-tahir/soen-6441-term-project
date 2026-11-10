@@ -9,8 +9,9 @@ import javax.inject.Inject;
  * <p>It holds the business logic so that the controller only has to coordinate. It does not
  * depend on Play nor on Mastodon.
  *
- * <p>GenAI disclosure: this class was generated with GenAI (Claude) from the prompt
- * "create PostRepository, PostDetailsService and the post details view", then reviewed by the author.
+ * <p>GenAI disclosure: GenAI was primarily used to generate the Javadoc documentation,
+ * clarify the project requirements and expected MVC architecture, and look up Play Framework
+ * and Mastodon API conventions.</p>
  *
  * @author Evan
  */

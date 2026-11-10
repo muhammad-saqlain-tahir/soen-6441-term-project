@@ -7,6 +7,7 @@ GET     /                           controllers.HomeController.index()
 GET     /search                     controllers.HomeController.search(hashtag: String ?= "", maxId: String ?= "")
 GET     /words                      controllers.HomeController.words(hashtag: String ?= "", maxId: String ?= "")
 GET     /authors                    controllers.HomeController.authors(hashtag: String ?= "", maxId: String ?= "")
+GET     /post/:id                   controllers.HomeController.postDetails(id: String)
 
 
 # Map static resources from the /public folder to the /assets URL path

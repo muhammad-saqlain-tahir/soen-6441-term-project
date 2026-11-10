@@ -19,36 +19,66 @@ import static org.junit.Assert.*;
 public class SentimentAnalyzerTest {
 
 
+    /**
+     * Verifies that a happy emoji produces a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyEmojiContent() {
         String happyEmojiContent = "😃 test";
         assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(happyEmojiContent) );
     }
 
+    /**
+     * Verifies that a happy emoticon produces a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyEmoticonContent() {
         String content = ":)test!";
         assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that an uppercase happy emoticon produces a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyEmoticonContentCaps() {
         String content = ":Dtest!";
         assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that a happy word and emoji produce a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyGeneralContent() {
         String content = "happy birthday!! 🥳";
         assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that an uppercase happy word and emoji produce a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyGeneralContentCaps() {
         String content = "HAPPY birthday!! 🥳";
         assertEquals(SentimentAnalyzer.Sentiment.HAPPY, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that an uppercase happy word alone produces a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyGeneralContentTextCaps() {
         String content = "HAPPY birthday!! ";
@@ -67,6 +97,11 @@ public class SentimentAnalyzerTest {
         assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that equal happy and sad matches produce a neutral sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void neutralGeneralContentCaps() {
         String content = "ACCOMPLISH 😭";
@@ -84,7 +119,11 @@ public class SentimentAnalyzerTest {
         assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
     }
 
-
+    /**
+     * Verifies that a majority above 70 percent of happy signals produces a happy sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void happyMajorityContent() {
         String content = "accomplish? accomplish accomplish 🤩🤩🤩🫶 😭😭";
@@ -103,18 +142,33 @@ public class SentimentAnalyzerTest {
         assertEquals(SentimentAnalyzer.Sentiment.NEUTRAL, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that a sad emoticon produces a sad sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void sadEmoticonContent() {
         String content = ":(test!";
         assertEquals(SentimentAnalyzer.Sentiment.SAD, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that an uppercase sad word and broken heart emoji produce a sad sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void sadGeneralContentCaps() {
         String content = "i'm SAD about birthday!! 💔";
         assertEquals(SentimentAnalyzer.Sentiment.SAD, analyzePostContent(content) );
     }
 
+    /**
+     * Verifies that content with no sentiment signals produces a neutral sentiment.
+     *
+     * @author Sami Khalayli
+     */
     @Test
     public void neutralContent() {
         String content = "123 456!";
