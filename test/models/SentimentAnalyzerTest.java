@@ -2,6 +2,9 @@ package models;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.Set;
 
 import static models.SentimentAnalyzer.analyzePostContent;
@@ -205,7 +208,31 @@ public class SentimentAnalyzerTest {
         assertEquals(Set.of("hello", "blank"), actual);
     }
 
+    /**
+     * A lexicon stream that fails while being read gives an {@link IllegalStateException} naming
+     * the lexicon, with the read error as its cause.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "make it 100% coverage",
+     * then reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void unreadableLexiconThrowsException() {
+        InputStream failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("disk error");
+            }
+        };
 
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> SentimentAnalyzer.readSet(failing, "/lexicons/broken.txt")
+        );
 
-
+        assertEquals("Unable to read lexicon: /lexicons/broken.txt", exception.getMessage());
+        assertTrue(exception.getCause() instanceof UncheckedIOException);
+        assertEquals("disk error", exception.getCause().getCause().getMessage());
+    }
 }

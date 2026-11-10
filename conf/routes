@@ -4,7 +4,7 @@
 
 # An example controller showing a sample home page
 GET     /                           controllers.HomeController.index()
-GET     /search                     controllers.HomeController.search(hashtag: String ?= "", maxId: String ?= "")
+GET     /search                     controllers.HomeController.search(hashtag: String ?= "", maxId: String ?= "", trail: String ?= "")
 GET     /words                      controllers.HomeController.words(hashtag: String ?= "", maxId: String ?= "")
 GET     /authors                    controllers.HomeController.authors(hashtag: String ?= "", maxId: String ?= "")
 GET     /post/:id                   controllers.HomeController.postDetails(id: String)

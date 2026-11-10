@@ -90,11 +90,11 @@ A pre-generated copy of the HTML Javadoc is also available in [`docs/javadoc/ind
 ```mermaid
 flowchart TD
     Browser["Browser (HTTP GET)"]
-    Controller["HomeController\n(Play async CompletionStage&lt;Result&gt;)"]
-    Cache["PostCache\n(implements PostRepository, 5-min TTL)"]
-    Client["MastodonService\n(java.net.http.HttpClient)"]
-    Parser["PostParser\n(Jackson + jsoup HTML-to-text)"]
-    API["Mastodon REST API\nGET /api/v1/timelines/tag/{hashtag}?limit=40"]
+    Controller["HomeController<br/>(Play async CompletionStage#lt;Result#gt;)"]
+    Cache["PostCache<br/>(implements PostRepository, 5-min TTL)"]
+    Client["MastodonService<br/>(java.net.http.HttpClient)"]
+    Parser["PostParser<br/>(Jackson + jsoup HTML-to-text)"]
+    API["Mastodon REST API<br/>GET /api/v1/timelines/tag/{hashtag}?limit=40"]
 
     subgraph Analysis ["Domain & Analysis Models (Java Streams)"]
         Sentiment["SentimentAnalyzer"]
@@ -104,13 +104,13 @@ flowchart TD
         Readability["ReadabilityAnalyzer & PostDetailsService"]
     end
 
-    Browser -->|"/", "/search", "/words", "/authors", "/post/:id"| Controller
+    Browser -->|"GET /, /search, /words, /authors, /post/:id"| Controller
     Controller -->|"getPage / findById"| Cache
     Cache -->|"cache miss"| Client
     Client -->|"HTTPS"| API
     API -->|"JSON statuses"| Client
     Client -->|"JsonNode"| Parser
-    Parser -->|"List&lt;Post&gt;"| Cache
+    Parser -->|"List#lt;Post#gt;"| Cache
     Controller --> Analysis
     Analysis -->|"View models"| Controller
     Controller -->|"Rendered Twirl HTML"| Browser

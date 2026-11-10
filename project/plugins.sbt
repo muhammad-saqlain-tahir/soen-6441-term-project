@@ -5,3 +5,6 @@ addSbtPlugin("org.playframework" % "sbt-plugin" % "3.0.12")
 // http://www.foundweekends.org/giter8/scaffolding.html
 // sbt "g8Scaffold form"
 addSbtPlugin("org.foundweekends.giter8" % "sbt-giter8-scaffold" % "0.18.0")
+
+// Test coverage: `sbt jacoco` writes target/scala-2.13/jacoco/report/html/index.html
+addSbtPlugin("com.github.sbt" % "sbt-jacoco" % "3.7.0")

@@ -11,18 +11,30 @@
  * @param errorMessage An error message to display whether the API or service request fails.
  * @param currentMaxId The pointer of the page currently shown ("" for the first page), so the word
  *                     statistics link analyses exactly the posts on screen.
+ * @param navigation   Previous/next navigation between the pages of the search.
  * @author Team
  *@
-@(hashtag: String, posts: java.util.List[models.Post], statistics: models.StatisticalAnalyzer, nextMaxId: String, errorMessage: String, currentMaxId: String)
+@(hashtag: String, posts: java.util.List[models.Post], statistics: models.StatisticalAnalyzer, nextMaxId: String, errorMessage: String, currentMaxId: String, navigation: models.PageNavigation)
 
-@main("Mastodon Search") {
-  <h1>Hashtag Search</h1>
+@main(if(hashtag != null && !hashtag.isEmpty()) "#" + hashtag else "Search") {
+  @defining(hashtag != null && !hashtag.isEmpty()) { searched =>
+  <section class="search-hero@if(searched) { compact}">
+    @if(!searched) {
+      <h1 class="search-title">Explore a Mastodon hashtag</h1>
+      <p class="search-subtitle">Retrieve the latest public posts and analyse their sentiment, words, authors and readability.</p>
+    }
 
-  <form action="/search" method="GET" style="margin-bottom: 20px;">
-    <label for="hashtag">Hashtag:</label>
-    <input type="text" id="hashtag" name="hashtag" value="@hashtag" placeholder="java" />
-    <button type="submit">Search</button>
-  </form>
+    <form class="search-bar" action="/search" method="GET" role="search">
+      <label class="visually-hidden" for="hashtag">Hashtag</label>
+      <span class="search-prefix" aria-hidden="true">#</span>
+      <input type="text" id="hashtag" name="hashtag" value="@hashtag" placeholder="java" autocomplete="off" spellcheck="false" required maxlength="100" />
+      <button type="submit">Search</button>
+    </form>
+    @if(!searched) {
+      <p class="search-hint">Enter a hashtag without the <code>#</code>, for example <code>java</code> or <code>opensource</code>.</p>
+    }
+  </section>
+  }
 
   @if(errorMessage != null && !errorMessage.isEmpty()) {
     <div style="color: #b00020; background: #fdecea; padding: 12px; border: 1px solid #f5c6cb; margin-bottom: 20px;">
@@ -102,13 +114,22 @@
         </div>
       }
 
-      @if(nextMaxId != null && !nextMaxId.isEmpty()) {
-        <div style="margin: 20px 0;">
-          <a href="/search?hashtag=@hashtag&maxId=@nextMaxId" style="padding: 8px 16px; border: 1px solid #333; text-decoration: none;">
-            Load More (Next Page) &rarr;
-          </a>
-        </div>
-      }
+    }
+
+    @if(navigation.hasPrevious() || navigation.hasNext()) {
+      <nav class="pager" aria-label="Pages of results">
+        @if(navigation.hasPrevious()) {
+          <a class="pager-button" rel="prev" href="@routes.HomeController.search(hashtag, navigation.previousMaxId(), navigation.previousTrail())">&larr; Previous</a>
+        } else {
+          <span class="pager-button disabled" aria-disabled="true">&larr; Previous</span>
+        }
+        <span class="pager-page">Page @navigation.pageNumber()</span>
+        @if(navigation.hasNext()) {
+          <a class="pager-button" rel="next" href="@routes.HomeController.search(hashtag, navigation.nextMaxId(), navigation.nextTrail())">Next 40 &rarr;</a>
+        } else {
+          <span class="pager-button disabled" aria-disabled="true">Next 40 &rarr;</span>
+        }
+      </nav>
     }
   }
 }

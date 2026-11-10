@@ -18,6 +18,14 @@ import java.time.Instant;
 public class PostParser {
 
     /**
+     * Not instantiable: only static methods.
+     *
+     * @author Saqlain Tahir
+     */
+    private PostParser() {
+    }
+
+    /**
      * Converts one Mastodon status into a Post with plain-text content.
      *
      * <p>Expects the required fields to be present with their documented

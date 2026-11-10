@@ -142,4 +142,43 @@ public class WordStatsAnalyzerTest {
     public void totalWordsOfEmptyStatistics() {
         assertEquals(0, new WordStatistics("java", "", 0, List.of()).totalWords());
     }
+
+    /**
+     * The highest count is the count of the first word; statistics without words have 0.
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void maxCount() {
+        WordStatistics stats = new WordStatistics("java", "", 2,
+                List.of(new WordCount("java", 5), new WordCount("fun", 2)));
+        assertEquals(5, stats.maxCount());
+        assertEquals(0, new WordStatistics("java", "", 0, List.of()).maxCount());
+    }
+
+    /**
+     * The share is a percentage of all words with one decimal; with no words it is 0.0%.
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void shareOf() {
+        assertEquals("42.9%", WordStatistics.shareOf(new WordCount("java", 3), 7));
+        assertEquals("100.0%", WordStatistics.shareOf(new WordCount("java", 7), 7));
+        assertEquals("0.0%", WordStatistics.shareOf(new WordCount("java", 3), 0));
+    }
+
+    /**
+     * The bar of the most frequent word is full, others are proportional and never shorter than
+     * 1%; with no words the bar is empty.
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void barWidthOf() {
+        assertEquals(100, WordStatistics.barWidthOf(new WordCount("java", 3), 3));
+        assertEquals(67, WordStatistics.barWidthOf(new WordCount("is", 2), 3));
+        assertEquals(1, WordStatistics.barWidthOf(new WordCount("rare", 1), 1000));
+        assertEquals(0, WordStatistics.barWidthOf(new WordCount("java", 3), 0));
+    }
 }

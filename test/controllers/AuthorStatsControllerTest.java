@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import models.MastodonException;
 import models.MastodonService;
 import models.Post;
 import org.junit.Test;
@@ -56,7 +57,7 @@ public class AuthorStatsControllerTest extends WithApplication {
         public CompletionStage<List<Post>> fetchPosts(String hashtag, String pointer) {
             calls.add(hashtag + "|" + pointer);
             return failing
-                    ? CompletableFuture.failedFuture(new RuntimeException("Mastodon API HTTP STATUS 503"))
+                    ? CompletableFuture.failedFuture(new MastodonException(MastodonException.Kind.UNAVAILABLE, "HTTP 503"))
                     : CompletableFuture.completedFuture(posts);
         }
     }

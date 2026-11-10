@@ -36,6 +36,14 @@ import java.util.regex.Pattern;
 
 public class SentimentAnalyzer {
 
+    /**
+     * Not instantiable: only static methods.
+     *
+     * @author Sami Khalayli
+     */
+    private SentimentAnalyzer() {
+    }
+
     private static final Set<String> HAPPY_EMOTICONS = Set.of(
             ":)", ":p",  ":-)", ":D", ":-D",
             "=)", "=D", ":]", ":-]", "<3"
@@ -98,33 +106,37 @@ public class SentimentAnalyzer {
      * @author Sami Khalayli
      */
     public static Set<String> readSetFromFile(String path) {
-        try (InputStream inputStream = SentimentAnalyzer.class.getResourceAsStream(path)) {
+        InputStream inputStream = SentimentAnalyzer.class.getResourceAsStream(path);
+        if (inputStream == null) {
+            throw new IllegalStateException("Missing lexicon: " + path);
+        }
+        return readSet(inputStream, path);
+    }
 
-            if (inputStream == null) {
-                throw new IllegalStateException("Missing lexicon: " + path);
-            }
-
-            Set<String> words = null;
-
-            words = new BufferedReader(new InputStreamReader(inputStream,StandardCharsets.ISO_8859_1) )
-                    // To Stream<String>
-                    .lines()
+    /**
+     * Reads a set of lowercase tokens from a lexicon stream, one token per line, and closes it.
+     * Split from {@link #readSetFromFile(String)} so that tests can pass a stream that fails.
+     *
+     * @param inputStream the lexicon content
+     * @param path        the lexicon path, for error messages
+     * @return the loaded set of words
+     * @throws IllegalStateException if the stream cannot be read
+     * @author Sami Khalayli
+     */
+    static Set<String> readSet(InputStream inputStream, String path) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(inputStream, StandardCharsets.ISO_8859_1))) {
+            return reader.lines()
                     .map(String::strip)
                     .filter(line -> !line.isEmpty())
                     .map(line -> line.toLowerCase(Locale.ROOT))
                     .collect(Collectors.toSet());
-
-            return words;
-
         } catch (IOException | UncheckedIOException e) {
             System.out.println("Error reading file " + path + ": " + e);
-            throw new IllegalStateException(
-                    "Unable to read lexicon: " + path, e
-            );
+            throw new IllegalStateException("Unable to read lexicon: " + path, e);
         }
-
-
     }
+
     private static final String SYMBOL_REGEX =
             Stream.of(
                             HAPPY_EMOTICONS, SAD_EMOTICONS,

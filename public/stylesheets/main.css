@@ -1,3 +1,70 @@
+/* ===== Base layout and MAWA header (shared by every page) ===== */
+:root {
+  --mawa-ink: #1d2130;
+  --mawa-muted: #5d6475;
+  --mawa-accent: #563acc;
+  --mawa-accent-dark: #3b2e8f;
+  --mawa-border: #dfe3ea;
+  --mawa-bg: #f6f7fb;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--mawa-bg);
+  color: var(--mawa-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  line-height: 1.5;
+}
+.site-header {
+  background: #fff;
+  border-bottom: 1px solid var(--mawa-border);
+  padding: 14px 24px;
+}
+.brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+.brand-mark {
+  display: inline-grid; place-items: center;
+  width: 38px; height: 38px; border-radius: 10px;
+  background: linear-gradient(135deg, #6c5ce7, var(--mawa-accent-dark));
+  color: #fff; font-weight: 800; font-size: 1.15em; letter-spacing: 0.02em;
+}
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-name { font-weight: 800; font-size: 1.3em; letter-spacing: 0.08em; color: var(--mawa-ink); }
+.brand-tagline { font-size: 0.8em; color: var(--mawa-muted); letter-spacing: 0.02em; }
+.site-main { max-width: 960px; margin: 0 auto; padding: 24px 20px 48px; }
+
+/* ===== Search bar ===== */
+.search-hero { text-align: center; padding: 28px 0 8px; margin-bottom: 24px; }
+.search-title { margin: 0 0 6px; font-size: 1.9em; font-weight: 700; letter-spacing: -0.01em; }
+.search-subtitle { margin: 0 auto 22px; max-width: 560px; color: var(--mawa-muted); }
+.search-bar {
+  display: flex; align-items: center;
+  max-width: 620px; margin: 0 auto;
+  background: #fff; border: 1px solid var(--mawa-border); border-radius: 999px;
+  padding: 6px 6px 6px 20px;
+  box-shadow: 0 2px 10px rgba(29, 33, 48, 0.06);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.search-bar:focus-within { border-color: var(--mawa-accent); box-shadow: 0 0 0 4px rgba(86, 58, 204, 0.15); }
+.search-prefix { color: var(--mawa-accent); font-weight: 700; font-size: 1.2em; margin-right: 6px; }
+.search-bar input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  font: inherit; font-size: 1.05em; color: var(--mawa-ink); padding: 8px 4px;
+}
+.search-bar button {
+  border: 0; border-radius: 999px; padding: 10px 26px;
+  background: var(--mawa-accent); color: #fff;
+  font: inherit; font-weight: 600; cursor: pointer;
+  transition: background 0.15s;
+}
+.search-bar button:hover, .search-bar button:focus-visible { background: var(--mawa-accent-dark); }
+.search-hero.compact { padding: 4px 0 0; margin-bottom: 20px; }
+.search-hint { margin: 10px 0 0; font-size: 0.85em; color: var(--mawa-muted); }
+.search-hint code { background: #eceefa; padding: 1px 6px; border-radius: 4px; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
 /* Word statistics page */
 .word-stats { max-width: 860px; margin: 0 auto; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .word-stats .back-link { margin-bottom: 4px; }
@@ -17,3 +84,26 @@ table.words .num { text-align: right; font-variant-numeric: tabular-nums; width:
 table.words .word { font-weight: 600; overflow-wrap: anywhere; }
 table.words .bar-col { width: 35%; }
 table.words .bar { display: block; height: 10px; border-radius: 5px; background: #6c5ce7; min-width: 2px; }
+
+/* ===== Pager (Previous / Page N / Next) ===== */
+/* Fixed to the bottom of the window, so it is always visible without scrolling. */
+.pager {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: center; gap: 16px;
+  margin: 0; padding: 10px 16px;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid var(--mawa-border);
+  box-shadow: 0 -4px 14px rgba(29, 33, 48, 0.08);
+  backdrop-filter: blur(6px);
+}
+/* Room under the last post so the fixed pager never covers it. */
+.site-main:has(.pager) { padding-bottom: 96px; }
+.pager-page { min-width: 6em; text-align: center; color: var(--mawa-muted); font-weight: 600; }
+.pager-button {
+  display: inline-block; padding: 9px 20px; border-radius: 999px;
+  border: 1px solid var(--mawa-accent); color: var(--mawa-accent);
+  background: #fff; font-weight: 600; text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+a.pager-button:hover, a.pager-button:focus-visible { background: var(--mawa-accent); color: #fff; }
+.pager-button.disabled { border-color: var(--mawa-border); color: #b3b8c4; cursor: default; }

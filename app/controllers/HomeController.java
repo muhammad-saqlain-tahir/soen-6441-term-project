@@ -1,22 +1,31 @@
 package controllers;
 
 import models.AuthorStatsAnalyzer;
+import models.Hashtag;
+import models.InvalidHashtagException;
+import models.MastodonException;
 import models.MastodonService;
+import models.PageNavigation;
 import models.Post;
 import models.PostCache;
 import models.PostDetailsService;
 import models.ReadabilityAnalyzer;
-import models.WordStatsAnalyzer;
 import models.StatisticalAnalyzer;
+import models.WordStatsAnalyzer;
 import play.mvc.Controller;
 import play.mvc.Result;
+import play.twirl.api.Html;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -26,6 +35,12 @@ import java.util.concurrent.CompletionStage;
  * @author Team
  */
 public class HomeController extends Controller {
+
+    private static final Logger LOG = LoggerFactory.getLogger(HomeController.class);
+
+    /** Shown for failures that no more specific message describes. */
+    static final String UNEXPECTED_ERROR =
+            "Something went wrong while processing your request. Please try again.";
 
     private final MastodonService mastodonService;
     private final PostCache postCache;
@@ -53,11 +68,7 @@ public class HomeController extends Controller {
      * @author Team
      */
     public CompletionStage<Result> index() {
-        List<Post> emptyPosts = Collections.emptyList();
-        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
-        return CompletableFuture.completedFuture(
-                ok(views.html.index.render("", Collections.emptyList(),emptyStatistics, "", "", ""))
-        );
+        return CompletableFuture.completedFuture(ok(errorPage("", "")));
     }
 
     /**
@@ -65,62 +76,22 @@ public class HomeController extends Controller {
      *
      * @param hashtag the hashtag entered by the user
      * @param maxId  pointer ID 
-     * @return a CompletionStage with the rendered search page and HTTP status
+     * @param trail  comma-separated pointers of the earlier pages, used for the "Previous" link
+     * @return a CompletionStage with the rendered search page (200), or an error page: 400 for
+     *         invalid input, 502/503 when Mastodon fails, 500 for an unexpected error
      * @author Alessandro Tiseo
      * @author Saqlain Tahir
      */
-    public CompletionStage<Result> search(String hashtag, String maxId) {
-        String cleanTag = cleanTag(hashtag);
-        List<Post> emptyPosts = Collections.emptyList();
-        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
-       
-    return cachedPosts(cleanTag, maxId)
-        .thenApply(posts -> {
-            
-            String nextMaxId = "";
-            if (!posts.isEmpty()) {
-                nextMaxId = posts.get(posts.size() - 1).getId();
-            }
-            StatisticalAnalyzer stats = StatisticalAnalyzer.analyze(posts);
-            return ok(views.html.index.render(cleanTag, posts, stats, nextMaxId, "", cleanPointer(maxId)));
-        })
-        .exceptionally(ex -> {
-            System.out.println("Error getting posts: " + ex.getMessage());
-            
-            String errorMessage = "Unable to retrieve posts from Mastodon. Please try again later.";
-            return status(
-                    503,
-                    views.html.index.render(
-                            cleanTag,
-                            java.util.Collections.emptyList(),
-                            emptyStatistics,
-                            "",
-                            errorMessage,
-                            ""
-                    )
-            );
-        });
-    }
-
-    /**
-     * Helper method to clean the hashtag to avoid the error of effectively final.
-     *
-     * @param hashtag the hashtag entered by the user
-     * @return a String of clean hashtag
-     * @author Alessandro Tiseo
-     */
-
-    private String cleanTag(String hashtag){
-
-        String cleanTag = "";
-            if (hashtag == null) {
-                cleanTag = "";
-            } else {
-            String noHash = hashtag.replace("#", "");
-            cleanTag = noHash.trim();
-            }
-        return cleanTag;
-
+    public CompletionStage<Result> search(String hashtag, String maxId, String trail) {
+        return withHashtag(hashtag, cleanTag -> cachedPosts(cleanTag, maxId)
+                .thenApply(posts -> {
+                    String nextMaxId = "";
+                    if (!posts.isEmpty()) {
+                        nextMaxId = posts.get(posts.size() - 1).getId();
+                    }
+                    return ok(views.html.index.render(cleanTag, posts, StatisticalAnalyzer.analyze(posts),
+                            nextMaxId, "", cleanPointer(maxId), PageNavigation.of(maxId, trail, nextMaxId)));
+                }));
     }
 
     /**
@@ -128,28 +99,15 @@ public class HomeController extends Controller {
      *
      * @param hashtag the hashtag searched
      * @param maxId   pointer ID of the page, or an empty string for the first page
-     * @return a CompletionStage with the word statistics page, or the search page with an error (503)
+     * @return a CompletionStage with the word statistics page, or the same error pages as
+     *         {@link #search(String, String, String)}
      * @author Saqlain Tahir
      */
     public CompletionStage<Result> words(String hashtag, String maxId) {
-        String cleanTag = cleanTag(hashtag);
         String pointer = cleanPointer(maxId);
-        List<Post> emptyPosts = Collections.emptyList();
-        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
-        return cachedPosts(cleanTag, pointer)
+        return withHashtag(hashtag, cleanTag -> cachedPosts(cleanTag, pointer)
                 .thenApply(posts -> ok(views.html.wordStats.render(
-                        WordStatsAnalyzer.analyze(cleanTag, pointer, posts))))
-                .exceptionally(ex -> status(
-                        503,
-                        views.html.index.render(
-                                cleanTag,
-                                Collections.emptyList(),
-                                emptyStatistics,
-                                "",
-                                "Unable to retrieve posts from Mastodon. Please try again later.",
-                                ""
-                        )
-                ));
+                        WordStatsAnalyzer.analyze(cleanTag, pointer, posts)))));
     }
 
     /**
@@ -159,28 +117,111 @@ public class HomeController extends Controller {
      *
      * @param hashtag the hashtag searched
      * @param maxId pointer ID of the page, or an empty string for the first page
-     * @return the author analysis page, or the search page with an error (503)
+     * @return the author analysis page, or the same error pages as
+     *         {@link #search(String, String, String)}
      * @author Thomas
      */
     public CompletionStage<Result> authors(String hashtag, String maxId) {
-        String cleanTag = cleanTag(hashtag);
         String pointer = cleanPointer(maxId);
-        List<Post> emptyPosts = Collections.emptyList();
-        StatisticalAnalyzer emptyStatistics = StatisticalAnalyzer.analyze(emptyPosts);
-        return cachedPosts(cleanTag, pointer)
+        return withHashtag(hashtag, cleanTag -> cachedPosts(cleanTag, pointer)
                 .thenApply(posts -> ok(views.html.authorStats.render(
-                        AuthorStatsAnalyzer.analyze(cleanTag, pointer, posts))))
-                .exceptionally(ex -> status(
-                        503,
-                        views.html.index.render(
-                                cleanTag,
-                                Collections.emptyList(),
-                                emptyStatistics,
-                                "",
-                                "Unable to retrieve posts from Mastodon. Please try again later.",
-                                ""
-                        )
-                ));
+                        AuthorStatsAnalyzer.analyze(cleanTag, pointer, posts)))));
+    }
+
+    /**
+     * Validates the hashtag, then runs an action with it. Invalid input never reaches Mastodon:
+     * it is answered with 400 and the reason. Any failure of the action becomes an error page
+     * through {@link #errorResult(Throwable, String)}.
+     *
+     * @param hashtag the hashtag typed by the user
+     * @param action  the action to run with the validated hashtag
+     * @return the action's result, or an error page
+     * @author Saqlain Tahir
+     */
+    private CompletionStage<Result> withHashtag(String hashtag,
+                                                Function<String, CompletionStage<Result>> action) {
+        String cleanTag;
+        try {
+            cleanTag = Hashtag.parse(hashtag);
+        } catch (InvalidHashtagException e) {
+            return CompletableFuture.completedFuture(errorResult(e, Objects.toString(hashtag, "").strip()));
+        }
+        return action.apply(cleanTag).exceptionally(error -> errorResult(error, cleanTag));
+    }
+
+    /**
+     * Turns a failure into the search page with a meaningful message and an appropriate status
+     * code. Users never see a stack trace; the technical details are logged.
+     *
+     * <ul>
+     *   <li>invalid hashtag: 400 Bad Request;</li>
+     *   <li>Mastodon unavailable (unreachable, timeout, 5xx) or rate limiting: 503 Service
+     *       Unavailable;</li>
+     *   <li>authentication failure, other HTTP errors, malformed data: 502 Bad Gateway;</li>
+     *   <li>anything else: 500 Internal Server Error.</li>
+     * </ul>
+     *
+     * @param error   the failure, possibly wrapped in a {@link CompletionException}
+     * @param hashtag the hashtag to show again in the search box
+     * @return the error page
+     * @author Saqlain Tahir
+     */
+    Result errorResult(Throwable error, String hashtag) {
+        Throwable cause = unwrap(error);
+        if (cause instanceof InvalidHashtagException) {
+            return badRequest(errorPage(hashtag, cause.getMessage()));
+        }
+        if (cause instanceof MastodonException mastodonError) {
+            LOG.warn("Mastodon request for '{}' failed ({})", hashtag, mastodonError.getKind(), mastodonError);
+            return status(statusFor(mastodonError.getKind()),
+                    errorPage(hashtag, mastodonError.getKind().userMessage()));
+        }
+        LOG.error("Unexpected failure for hashtag '{}'", hashtag, cause);
+        return internalServerError(errorPage(hashtag, UNEXPECTED_ERROR));
+    }
+
+    /**
+     * Chooses the HTTP status for a Mastodon failure: 503 when trying again later may help, 502
+     * when Mastodon's answer itself was unusable.
+     *
+     * @param kind the kind of failure
+     * @return 503 Service Unavailable or 502 Bad Gateway
+     * @author Saqlain Tahir
+     */
+    static int statusFor(MastodonException.Kind kind) {
+        return switch (kind) {
+            case UNAVAILABLE, RATE_LIMITED -> SERVICE_UNAVAILABLE;
+            case AUTHENTICATION, HTTP_ERROR, MALFORMED -> BAD_GATEWAY;
+        };
+    }
+
+    /**
+     * Removes the {@link CompletionException} wrappers added by asynchronous stages.
+     *
+     * @param error the failure
+     * @return the innermost cause that is not a wrapper
+     * @author Saqlain Tahir
+     */
+    static Throwable unwrap(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    /**
+     * Renders the search page without results, showing a message (or none for the start page).
+     *
+     * @param hashtag the text to show in the search box
+     * @param message the message to show, or an empty string
+     * @return the rendered page
+     * @author Saqlain Tahir
+     */
+    private Html errorPage(String hashtag, String message) {
+        return views.html.index.render(hashtag, Collections.emptyList(),
+                StatisticalAnalyzer.analyze(Collections.emptyList()), "", message, "",
+                PageNavigation.none());
     }
 
     /**

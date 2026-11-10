@@ -14,3 +14,12 @@ Compile / doc / javacOptions += "-private"
 
 lazy val javadoc = taskKey[File]("Generates HTML Javadoc (including private members)")
 javadoc := (Compile / doc).value
+
+// Coverage counts only hand-written code: Play-generated routers, reverse routes and Twirl views are excluded.
+jacocoExcludes := Seq(
+  "router.*",
+  "views.*",
+  "controllers.routes*",
+  "controllers.Reverse*",
+  "controllers.javascript.*"
+)
