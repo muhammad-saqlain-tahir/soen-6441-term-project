@@ -9,6 +9,8 @@ scalaVersion := "2.13.18"
 
 libraryDependencies += guice
 libraryDependencies += "org.jsoup" % "jsoup" % "1.24.1"
+libraryDependencies += "org.apache.pekko" %% "pekko-actor-typed" % "1.0.3"
+libraryDependencies += "org.apache.pekko" %% "pekko-actor-testkit-typed" % "1.0.3" % Test
 
 Compile / doc / javacOptions += "-private"
 

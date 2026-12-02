@@ -1,5 +1,6 @@
 package controllers;
 
+import actors.ReadabilityActor;
 import services.analysis.AuthorStatsAnalyzer;
 import models.Hashtag;
 import models.InvalidHashtagException;
@@ -8,10 +9,13 @@ import services.mastodon.MastodonService;
 import models.PageNavigation;
 import models.Post;
 import services.PostCache;
-import services.PostDetailsService;
-import services.analysis.ReadabilityAnalyzer;
 import services.analysis.StatisticalAnalyzer;
 import services.analysis.WordStatsAnalyzer;
+import org.apache.pekko.actor.ActorSystem;
+import org.apache.pekko.actor.typed.ActorRef;
+import org.apache.pekko.actor.typed.Scheduler;
+import org.apache.pekko.actor.typed.javadsl.Adapter;
+import org.apache.pekko.actor.typed.javadsl.AskPattern;
 import play.mvc.Controller;
 import play.mvc.Result;
 import play.twirl.api.Html;
@@ -19,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -42,23 +47,29 @@ public class HomeController extends Controller {
     static final String UNEXPECTED_ERROR =
             "Something went wrong while processing your request. Please try again.";
 
+    private static final Duration ACTOR_ASK_TIMEOUT = Duration.ofSeconds(5);
+
     private final MastodonService mastodonService;
     private final PostCache postCache;
-    private final PostDetailsService postDetailsService;
+    private final ActorRef<ReadabilityActor.Command> readabilityActor;
+    private final Scheduler scheduler;
 
     /**
      * Constructor for a variable to call when loading posts.
      *
      * @param mastodonService variable to fetch Mastodon posts
      * @param postCache       cache of the pages already retrieved, so Mastodon is not queried twice
+     * @param actorSystem     Play's Pekko actor system used to spawn typed actors
      * @author Alessandro Tiseo
      * @author Saqlain Tahir
+     * @author Evan
      */
     @Inject
-    public HomeController(MastodonService mastodonService, PostCache postCache) {
+    public HomeController(MastodonService mastodonService, PostCache postCache, ActorSystem actorSystem) {
         this.mastodonService = mastodonService;
         this.postCache = postCache;
-        this.postDetailsService = new PostDetailsService(postCache, new ReadabilityAnalyzer());
+        this.readabilityActor = Adapter.spawn(actorSystem, ReadabilityActor.create(), "readability-actor");
+        this.scheduler = Adapter.toTyped(actorSystem).scheduler();
     }
 
     /**
@@ -238,11 +249,15 @@ public class HomeController extends Controller {
      */
     public CompletionStage<Result> postDetails(String id) {
         String cleanId = cleanPointer(id);
-        return CompletableFuture.completedFuture(
-                postDetailsService.getDetails(cleanId)
-                        .map(details -> ok(views.html.postDetails.render(details)))
-                        .orElseGet(() -> notFound(views.html.postNotFound.render(cleanId)))
-        );
+        return postCache.findById(cleanId)
+                .map(post -> AskPattern.<ReadabilityActor.Command, ReadabilityActor.PostReadabilityResult>ask(
+                                readabilityActor,
+                                replyTo -> new ReadabilityActor.AnalyzePost(post, replyTo),
+                                ACTOR_ASK_TIMEOUT,
+                                scheduler)
+                        .thenApply(result -> ok(views.html.postDetails.render(result.getDetails()))))
+                .orElseGet(() -> CompletableFuture.completedFuture(
+                        notFound(views.html.postNotFound.render(cleanId))));
     }
 
     /**
