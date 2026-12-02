@@ -107,3 +107,47 @@ table.words .bar { display: block; height: 10px; border-radius: 5px; background:
 }
 a.pager-button:hover, a.pager-button:focus-visible { background: var(--mawa-accent); color: #fff; }
 .pager-button.disabled { border-color: var(--mawa-border); color: #b3b8c4; cursor: default; }
+
+/* ===== Delivery 2: Live WebSocket status, search history & post cards ===== */
+.live-meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 10px; margin-top: 12px;
+}
+.live-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px; font-size: 0.8em; font-weight: 600;
+}
+.live-connected { background: #e8f8ef; color: #166534; border: 1px solid #bbf7d0; }
+.live-connecting { background: #fef9c3; color: #854d0e; border: 1px solid #fde047; }
+.live-disconnected { background: #fdecea; color: #b00020; border: 1px solid #f5c6cb; }
+.history-bar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.history-label { font-size: 0.8em; color: var(--mawa-muted); }
+.history-chip {
+  border: 1px solid var(--mawa-border); background: #fff; color: var(--mawa-ink);
+  border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 0.8em; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.history-chip:hover, .history-chip.active {
+  border-color: var(--mawa-accent); background: #eceefa; color: var(--mawa-accent-dark);
+}
+.error-banner {
+  color: #b00020; background: #fdecea; padding: 12px;
+  border: 1px solid #f5c6cb; border-radius: 6px; margin-bottom: 20px;
+}
+.stats-banner {
+  background: #f4f6f8; border: 1px solid #ccc; border-radius: 6px;
+  padding: 12px 16px; margin-bottom: 20px;
+}
+.post-card {
+  background: #fff; border: 1px solid #ccc; border-radius: 6px;
+  padding: 12px 14px; margin-bottom: 10px;
+}
+.post-card-new {
+  border-color: var(--mawa-accent);
+  background: #f8f6ff;
+}
+.badge-new {
+  display: inline-block; padding: 1px 6px; border-radius: 4px;
+  background: var(--mawa-accent); color: #fff; font-size: 0.72em; font-weight: 700;
+  letter-spacing: 0.04em;
+}

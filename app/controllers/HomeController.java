@@ -1,6 +1,7 @@
 package controllers;
 
 import actors.ReadabilityActor;
+import actors.WebSocketBridgeActor;
 import services.analysis.AuthorStatsAnalyzer;
 import models.Hashtag;
 import models.InvalidHashtagException;
@@ -16,8 +17,11 @@ import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.Scheduler;
 import org.apache.pekko.actor.typed.javadsl.Adapter;
 import org.apache.pekko.actor.typed.javadsl.AskPattern;
+import org.apache.pekko.stream.Materializer;
+import play.libs.streams.ActorFlow;
 import play.mvc.Controller;
 import play.mvc.Result;
+import play.mvc.WebSocket;
 import play.twirl.api.Html;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +55,8 @@ public class HomeController extends Controller {
 
     private final MastodonService mastodonService;
     private final PostCache postCache;
+    private final ActorSystem actorSystem;
+    private final Materializer materializer;
     private final ActorRef<ReadabilityActor.Command> readabilityActor;
     private final Scheduler scheduler;
 
@@ -59,17 +65,38 @@ public class HomeController extends Controller {
      *
      * @param mastodonService variable to fetch Mastodon posts
      * @param postCache       cache of the pages already retrieved, so Mastodon is not queried twice
-     * @param actorSystem     Play's Pekko actor system used to spawn typed actors
+     * @param actorSystem     Play's Pekko actor system used to spawn actors
+     * @param materializer    Pekko Streams materializer used by WebSocket flows
      * @author Alessandro Tiseo
      * @author Saqlain Tahir
      * @author Evan
      */
     @Inject
-    public HomeController(MastodonService mastodonService, PostCache postCache, ActorSystem actorSystem) {
+    public HomeController(
+            MastodonService mastodonService,
+            PostCache postCache,
+            ActorSystem actorSystem,
+            Materializer materializer) {
         this.mastodonService = mastodonService;
         this.postCache = postCache;
+        this.actorSystem = actorSystem;
+        this.materializer = materializer;
         this.readabilityActor = Adapter.spawn(actorSystem, ReadabilityActor.create(), "readability-actor");
         this.scheduler = Adapter.toTyped(actorSystem).scheduler();
+    }
+
+    /**
+     * Opens a reactive JSON WebSocket stream backed by one per-connection actor instance.
+     *
+     * @return a Play {@link WebSocket} endpoint
+     * @author Evan
+     */
+    public WebSocket ws() {
+        return WebSocket.Json.accept(request ->
+                ActorFlow.actorRef(
+                        out -> WebSocketBridgeActor.props(out, mastodonService, postCache, readabilityActor),
+                        actorSystem,
+                        materializer));
     }
 
     /**
