@@ -22,16 +22,16 @@
    - Contains no business logic: normalises request parameters, delegates data retrieval to `PostCache` / `MastodonService`, invokes the model analyzers, and renders Twirl templates (`index`, `wordStats`, `authorStats`, `postDetails`, `postNotFound`).
    - Converts upstream failures into HTTP `503 Service Unavailable` responses with a user-friendly message (`"Unable to retrieve posts from Mastodon. Please try again later."`) and missing post IDs into HTTP `404 Not Found`.
 
-2. **Client & Parsing Layer (`models.MastodonService`, `models.PostParser`)**
+2. **Client & Parsing Layer (`services.mastodon.MastodonService`, `services.mastodon.PostParser`)**
    - `MastodonService` calls `GET /api/v1/timelines/tag/{hashtag}?limit=40` (with optional `&max_id=`) asynchronously via Java's `HttpClient.sendAsync`.
    - `PostParser` transforms each Mastodon JSON status object into a `Post`, stripping HTML tags into readable plain text via `jsoup`.
 
-3. **Caching Layer (`models.PostCache`, `models.PostRepository`)**
+3. **Caching Layer (`services.PostCache`, `services.PostRepository`)**
    - Prevents duplicate API calls for the same hashtag page within the configured TTL (`mawa.cache.ttl = 5 minutes`).
    - Evicts failed futures automatically so transient network errors can be retried on the next request.
    - Populates an ID index so `PostDetailsService` can resolve any previously fetched post in $O(1)$ time without querying Mastodon.
 
-4. **Analysis Components (`models.*Analyzer`, `models.PostDetailsService`)**
+4. **Analysis Components (`services.analysis.*Analyzer`, `services.PostDetailsService`)**
    - `ReadabilityAnalyzer` & `PostDetailsService`: compute Flesch Reading Ease ($206.835 - 1.015 \times \frac{\text{words}}{\text{sentences}} - 84.6 \times \frac{\text{syllables}}{\text{words}}$) and Flesch-Kincaid Grade Level ($0.39 \times \frac{\text{words}}{\text{sentences}} + 11.8 \times \frac{\text{syllables}}{\text{words}} - 15.59$) for both single posts and full search pages.
    - `SentimentAnalyzer`: classifies post content as `HAPPY` (`:-)`), `SAD` (`:-(`), or `NEUTRAL` (`:-|`) when happy or sad words, emoticons, and emojis exceed 70% of matched signals.
    - `StatisticalAnalyzer`: aggregates post counts by sentiment, unique authors, and distinct languages.

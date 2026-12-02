@@ -1,4 +1,4 @@
-package models;
+package services.mastodon;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import play.libs.Json;
@@ -8,6 +8,7 @@ import java.time.Instant;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import models.Post;
 
 /**
  * Tests conversion of Mastodon JSON statuses into Post objects.

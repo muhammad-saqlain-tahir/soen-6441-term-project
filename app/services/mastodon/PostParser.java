@@ -1,9 +1,10 @@
-package models;
+package services.mastodon;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 
 import java.time.Instant;
+import models.Post;
 
 /**
  * Represents a basic post parsing class.

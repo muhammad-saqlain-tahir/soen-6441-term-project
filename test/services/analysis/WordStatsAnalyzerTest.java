@@ -1,4 +1,4 @@
-package models;
+package services.analysis;
 
 import static org.junit.Assert.assertEquals;
 import static support.Fixtures.post;
@@ -6,6 +6,8 @@ import static support.Fixtures.post;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.Test;
+import models.WordCount;
+import models.WordStatistics;
 
 /**
  * Unit tests of {@link WordStatsAnalyzer} and {@link WordStatistics}. Equivalence classes: no

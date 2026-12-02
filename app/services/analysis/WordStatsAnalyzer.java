@@ -1,4 +1,4 @@
-package models;
+package services.analysis;
 
 import java.util.Comparator;
 import java.util.List;
@@ -9,6 +9,9 @@ import java.util.function.Function;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import models.Post;
+import models.WordCount;
+import models.WordStatistics;
 
 /**
  * Counts every unique word of a set of posts, with Java Streams.

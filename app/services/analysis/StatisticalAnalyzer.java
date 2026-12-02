@@ -1,8 +1,9 @@
-package models;
+package services.analysis;
 
 import java.util.List;
 import java.util.stream.Collectors;
-import models.SentimentAnalyzer.Sentiment;
+import services.analysis.SentimentAnalyzer.Sentiment;
+import models.Post;
 
 /**
  * This class calculates the number of negative, neutral and positive posts.

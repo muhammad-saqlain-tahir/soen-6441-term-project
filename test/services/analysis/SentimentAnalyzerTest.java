@@ -1,4 +1,4 @@
-package models;
+package services.analysis;
 
 import org.junit.Test;
 
@@ -7,7 +7,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Set;
 
-import static models.SentimentAnalyzer.analyzePostContent;
+import static services.analysis.SentimentAnalyzer.analyzePostContent;
 import static org.junit.Assert.*;
 
 /**

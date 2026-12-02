@@ -1,4 +1,4 @@
-package models;
+package services;
 
 import com.typesafe.config.Config;
 import java.time.Clock;
@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import models.Post;
 
 /**
  * Application-wide cache of the retrieved pages of posts, so the same hashtag page is never

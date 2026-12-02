@@ -1,4 +1,4 @@
-package models;
+package services.mastodon;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +20,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.time.Duration;
+import models.Post;
 
 /**
  * Service for async queries to the Mastodon REST API and env. properties.

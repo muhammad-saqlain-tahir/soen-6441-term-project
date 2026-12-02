@@ -1,4 +1,4 @@
-package models;
+package services.analysis;
 
 import java.util.Comparator;
 import java.util.List;
@@ -6,6 +6,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import models.AuthorCount;
+import models.AuthorStatistics;
+import models.Post;
 
 /**
  * Counts the posts written by each author with Java Streams

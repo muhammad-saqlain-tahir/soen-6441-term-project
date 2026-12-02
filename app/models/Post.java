@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import services.analysis.SentimentAnalyzer;
 
 /**
  * Application-level representation of a social media post, independent of how it was

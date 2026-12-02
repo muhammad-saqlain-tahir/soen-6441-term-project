@@ -1,7 +1,8 @@
-package models;
+package services;
 
 import com.google.inject.ImplementedBy;
 import java.util.Optional;
+import models.Post;
 
 /**
  * Read access to the posts already retrieved (and cached) by the application.

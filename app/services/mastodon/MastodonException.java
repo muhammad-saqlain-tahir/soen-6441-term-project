@@ -1,4 +1,4 @@
-package models;
+package services.mastodon;
 
 /**
  * A failure while retrieving posts from Mastodon, classified so that the controller can show a

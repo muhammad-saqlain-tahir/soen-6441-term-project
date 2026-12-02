@@ -1,4 +1,4 @@
-package models;
+package services;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -8,6 +8,9 @@ import static org.junit.Assert.assertTrue;
 import java.time.Instant;
 import java.util.Optional;
 import org.junit.Test;
+import models.Post;
+import models.PostDetails;
+import services.analysis.ReadabilityAnalyzer;
 
 /**
  * Unit tests of {@link PostDetailsService} and {@link PostDetails}. The repository is a

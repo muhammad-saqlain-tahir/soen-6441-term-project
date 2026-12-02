@@ -1,10 +1,12 @@
-package models;
+package services.analysis;
 
 import static org.junit.Assert.assertEquals;
 
 import java.util.Arrays;
 import java.util.Collections;
 import org.junit.Test;
+import models.Post;
+import models.ReadabilityScore;
 
 /**
  * Unit tests of {@link ReadabilityAnalyzer} and {@link ReadabilityScore}, organised by

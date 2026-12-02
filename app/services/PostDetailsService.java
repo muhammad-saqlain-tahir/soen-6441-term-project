@@ -1,7 +1,9 @@
-package models;
+package services;
 
 import java.util.Optional;
 import javax.inject.Inject;
+import models.PostDetails;
+import services.analysis.ReadabilityAnalyzer;
 
 /**
  * Builds the details of a post (the post and its readability) for the details page.

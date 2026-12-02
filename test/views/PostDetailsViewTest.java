@@ -7,7 +7,7 @@ import static play.test.Helpers.contentAsString;
 import java.time.Instant;
 import models.Post;
 import models.PostDetails;
-import models.ReadabilityAnalyzer;
+import services.analysis.ReadabilityAnalyzer;
 import org.junit.Test;
 import play.Application;
 import play.inject.guice.GuiceApplicationBuilder;

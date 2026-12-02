@@ -1,4 +1,4 @@
-package models;
+package services.mastodon;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -17,6 +17,7 @@ import java.util.List;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import models.Post;
 
 /**
  * Tests the Mastodon client against a small local HTTP server.

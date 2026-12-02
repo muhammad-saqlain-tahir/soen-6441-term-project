@@ -1,4 +1,4 @@
-package models;
+package services;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.Test;
 import support.MutableClock;
+import models.Post;
 
 /**
  * Unit tests of {@link PostCache}. Equivalence classes: missing page, fresh page, expired page

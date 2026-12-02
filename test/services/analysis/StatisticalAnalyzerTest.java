@@ -1,15 +1,16 @@
-package models;
+package services.analysis;
 
 import org.junit.Test;
 
 
-import static models.StatisticalAnalyzer.analyze;
+import static services.analysis.StatisticalAnalyzer.analyze;
 import static org.junit.Assert.*;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import models.Post;
 /**
  * Unit tests for StatisticalAnalyzer.
  *

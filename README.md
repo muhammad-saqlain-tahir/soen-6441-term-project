@@ -106,7 +106,7 @@ flowchart TD
     Parser["PostParser<br/>(Jackson + jsoup HTML-to-text)"]
     API["Mastodon REST API<br/>GET /api/v1/timelines/tag/{hashtag}?limit=40"]
 
-    subgraph Analysis ["Domain & Analysis Models (Java Streams)"]
+    subgraph Analysis ["services.analysis (Java Streams)"]
         Sentiment["SentimentAnalyzer"]
         Stats["StatisticalAnalyzer"]
         Words["WordStatsAnalyzer"]
@@ -122,7 +122,7 @@ flowchart TD
     Client -->|"JsonNode"| Parser
     Parser -->|"List#lt;Post#gt;"| Cache
     Controller --> Analysis
-    Analysis -->|"View models"| Controller
+    Analysis -->|"models (WordStatistics, AuthorStatistics, ...)"| Controller
     Controller -->|"Rendered Twirl HTML"| Browser
 ```
 
@@ -132,7 +132,16 @@ flowchart TD
 
 A detailed design document is provided in [`docs/DESIGN.md`](docs/DESIGN.md). Key highlights:
 
-- **Single Thin Controller (`HomeController`)** — handles HTTP routing and asynchronous composition (`CompletionStage<Result>`) without blocking (`.get()` / `.join()` are never used in production code). All parsing, caching, and analytical computations live in dedicated `models` classes.
+- **Single Thin Controller (`HomeController`)** — handles HTTP routing and asynchronous composition (`CompletionStage<Result>`) without blocking (`.get()` / `.join()` are never used in production code). All parsing, caching, and analytical computations live in dedicated service classes.
+- **Package Structure** — code is organised by concern:
+
+  | Package | Classes | Responsibility |
+  |---|---|---|
+  | `controllers` | `HomeController` | HTTP actions; delegates to services, renders views |
+  | `services.mastodon` | `MastodonService`, `MastodonException`, `PostParser` | Everything that knows about the Mastodon REST API |
+  | `services` | `PostCache`, `PostRepository`, `PostDetailsService` | Caching of retrieved pages and post lookup |
+  | `services.analysis` | `SentimentAnalyzer`, `StatisticalAnalyzer`, `WordStatsAnalyzer`, `AuthorStatsAnalyzer`, `ReadabilityAnalyzer` | The individual analyses (Java Streams) |
+  | `models` | `Post`, `Hashtag`, `InvalidHashtagException`, `PageNavigation`, `PostDetails`, `ReadabilityScore`, `WordCount`, `WordStatistics`, `AuthorCount`, `AuthorStatistics` | Domain data, input validation and view models |
 - **Caching Strategy (`PostCache` / `PostRepository`)** — caches `CompletableFuture<List<Post>>` entries keyed by `(hashtag, maxId)` with a configurable TTL (`5 minutes`) and indexes every retrieved `Post` by ID. Word stats, author stats, and post details read directly from the cache without re-querying Mastodon.
 - **Isolation of Mastodon & Readiness for Delivery 2** — `Post` is a plain immutable domain object with stripped text (`jsoup`). None of the analyzers (`ReadabilityAnalyzer`, `SentimentAnalyzer`, `StatisticalAnalyzer`, `WordStatsAnalyzer`, `AuthorStatsAnalyzer`) depend on HTTP or REST payloads. In Delivery 2, a Pekko actor pipeline consuming the Mastodon Streaming API can produce `Post` instances and feed the exact same analyzers and WebSocket views.
 

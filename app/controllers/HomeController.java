@@ -1,17 +1,17 @@
 package controllers;
 
-import models.AuthorStatsAnalyzer;
+import services.analysis.AuthorStatsAnalyzer;
 import models.Hashtag;
 import models.InvalidHashtagException;
-import models.MastodonException;
-import models.MastodonService;
+import services.mastodon.MastodonException;
+import services.mastodon.MastodonService;
 import models.PageNavigation;
 import models.Post;
-import models.PostCache;
-import models.PostDetailsService;
-import models.ReadabilityAnalyzer;
-import models.StatisticalAnalyzer;
-import models.WordStatsAnalyzer;
+import services.PostCache;
+import services.PostDetailsService;
+import services.analysis.ReadabilityAnalyzer;
+import services.analysis.StatisticalAnalyzer;
+import services.analysis.WordStatsAnalyzer;
 import play.mvc.Controller;
 import play.mvc.Result;
 import play.twirl.api.Html;
