@@ -118,16 +118,16 @@ public class MastodonServiceTest {
     }
 
     /**
-     * A later page sends its pointer and omits an empty bearer token.
+     * A later page sends its pointer, with the bearer token.
      *
      * @author Thomas
      */
     @Test
     public void nextPageUsesMaxId() {
-        service(null).fetchPosts("java", "42").toCompletableFuture().join();
+        service("token").fetchPosts("java", "42").toCompletableFuture().join();
 
         assertEquals("limit=40&max_id=42", lastQuery);
-        assertNull(lastAuthorization);
+        assertEquals("Bearer token", lastAuthorization);
     }
 
     /**
@@ -139,7 +139,7 @@ public class MastodonServiceTest {
     public void nonSuccessResponseFails() {
         responseStatus = 503;
 
-        Throwable error = failureOf(service("").fetchPosts("java", ""));
+        Throwable error = failureOf(service("token").fetchPosts("java", ""));
 
         assertEquals(MastodonException.Kind.UNAVAILABLE, ((MastodonException) error).getKind());
         assertTrue(error.getMessage().contains("503"));
@@ -154,7 +154,7 @@ public class MastodonServiceTest {
     public void malformedJsonFails() {
         responseBody = "not json";
 
-        Throwable error = failureOf(service("").fetchPosts("java", ""));
+        Throwable error = failureOf(service("token").fetchPosts("java", ""));
 
         assertEquals(MastodonException.Kind.MALFORMED, ((MastodonException) error).getKind());
         assertTrue(error.getMessage().contains("Incorrect format"));
@@ -169,7 +169,7 @@ public class MastodonServiceTest {
     public void nonArrayResponseFails() {
         responseBody = "{}";
 
-        Throwable error = failureOf(service("").fetchPosts("java", ""));
+        Throwable error = failureOf(service("token").fetchPosts("java", ""));
 
         assertEquals(MastodonException.Kind.MALFORMED, ((MastodonException) error).getKind());
         assertTrue(error.getMessage().contains("JSON array"));
@@ -182,7 +182,7 @@ public class MastodonServiceTest {
      */
     @Test
     public void invalidBaseUrlFails() {
-        Throwable error = failureOf(new MastodonService("not a url", "").fetchPosts("java", ""));
+        Throwable error = failureOf(new MastodonService("not a url", "token").fetchPosts("java", ""));
 
         assertEquals(MastodonException.Kind.UNAVAILABLE, ((MastodonException) error).getKind());
         assertTrue(error.getCause() instanceof IllegalArgumentException);
@@ -219,8 +219,8 @@ public class MastodonServiceTest {
     }
 
     /**
-     * A missing environment file leaves the URL empty, so the request fails before reaching any
-     * server.
+     * A missing environment file leaves the token unset, so no request is sent and the failure says
+     * the application is not configured.
      *
      * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "can you make it 100
      * percent coverage", then reviewed by the author.</p>
@@ -231,8 +231,7 @@ public class MastodonServiceTest {
     public void missingEnvironmentFileFails() {
         Throwable error = failureOf(new MastodonService("/does/not/exist/.env").fetchPosts("java", ""));
 
-        assertEquals(MastodonException.Kind.UNAVAILABLE, ((MastodonException) error).getKind());
-        assertTrue(error.getCause() instanceof IllegalArgumentException);
+        assertEquals(MastodonException.Kind.NOT_CONFIGURED, ((MastodonException) error).getKind());
         assertNull(lastPath);
     }
 
@@ -278,7 +277,7 @@ public class MastodonServiceTest {
     @Test
     public void tooManyRequestsIsRateLimited() {
         responseStatus = 429;
-        assertFailure(service(""), MastodonException.Kind.RATE_LIMITED);
+        assertFailure(service("token"), MastodonException.Kind.RATE_LIMITED);
     }
 
     /**
@@ -292,9 +291,9 @@ public class MastodonServiceTest {
     @Test
     public void otherStatusesAreHttpErrors() {
         responseStatus = 404;
-        assertEquals("HTTP 404", assertFailure(service(""), MastodonException.Kind.HTTP_ERROR).getMessage());
+        assertEquals("HTTP 404", assertFailure(service("token"), MastodonException.Kind.HTTP_ERROR).getMessage());
         responseStatus = 202;
-        assertEquals("HTTP 202", assertFailure(service(""), MastodonException.Kind.HTTP_ERROR).getMessage());
+        assertEquals("HTTP 202", assertFailure(service("token"), MastodonException.Kind.HTTP_ERROR).getMessage());
     }
 
     /**
@@ -307,7 +306,7 @@ public class MastodonServiceTest {
      */
     @Test
     public void unreachableServerIsUnavailable() {
-        MastodonService client = service("");
+        MastodonService client = service("token");
         server.stop(0);
         MastodonException error = assertFailure(client, MastodonException.Kind.UNAVAILABLE);
         assertEquals("no response from Mastodon", error.getMessage());
@@ -326,7 +325,7 @@ public class MastodonServiceTest {
     public void slowServerTimesOut() {
         delayMillis = 2000;
         MastodonService client = new MastodonService(
-                "http://127.0.0.1:" + server.getAddress().getPort(), "", Duration.ofMillis(200));
+                "http://127.0.0.1:" + server.getAddress().getPort(), "token", Duration.ofMillis(200));
         MastodonException error = assertFailure(client, MastodonException.Kind.UNAVAILABLE);
         assertTrue(error.getCause() instanceof java.net.http.HttpTimeoutException);
     }
@@ -342,7 +341,7 @@ public class MastodonServiceTest {
     @Test
     public void statusWithMissingFieldIsMalformed() {
         responseBody = "[{\"id\":\"1\"}]";
-        MastodonException error = assertFailure(service(""), MastodonException.Kind.MALFORMED);
+        MastodonException error = assertFailure(service("token"), MastodonException.Kind.MALFORMED);
         assertEquals("Incorrect format from JSON data", error.getMessage());
     }
 
@@ -366,6 +365,9 @@ public class MastodonServiceTest {
                 MastodonException.Kind.HTTP_ERROR.userMessage());
         assertEquals("Mastodon returned data that could not be read. Please try again later.",
                 MastodonException.Kind.MALFORMED.userMessage());
+        assertEquals("The Mastodon access token is not configured. "
+                        + "Please set MASTODON_ACCESS_TOKEN in the .env file.",
+                MastodonException.Kind.NOT_CONFIGURED.userMessage());
         IllegalStateException cause = new IllegalStateException("root");
         assertEquals(cause, new MastodonException(MastodonException.Kind.HTTP_ERROR, "x", cause).getCause());
     }
@@ -385,5 +387,115 @@ public class MastodonServiceTest {
         assertEquals(root, MastodonService.unwrap(root));
         java.util.concurrent.CompletionException empty = new java.util.concurrent.CompletionException("no cause", null);
         assertEquals(empty, MastodonService.unwrap(empty));
+    }
+
+    /**
+     * The live search starts with the latest posts: the limit is sent and no {@code since_id}.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the Delivery 2 task "MastodonService
+     * update (limit=10 / polling support)", then reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void latestPostsWithoutSinceId() {
+        List<Post> posts = service("t").fetchLatest("java", 10, "").toCompletableFuture().join();
+        assertEquals("/api/v1/timelines/tag/java", lastPath);
+        assertEquals("limit=10", lastQuery);
+        assertEquals("Bearer t", lastAuthorization);
+        assertEquals("hello", posts.get(0).getContent());
+        service("token").fetchLatest("java", 10, null).toCompletableFuture().join();
+        assertEquals("limit=10", lastQuery);
+    }
+
+    /**
+     * Polling sends the newest post already seen as {@code since_id}, trimmed.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the Delivery 2 task "MastodonService
+     * update (limit=10 / polling support)", then reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void pollingSendsSinceId() {
+        service("token").fetchLatest("java", 40, " 117 ").toCompletableFuture().join();
+        assertEquals("limit=40&since_id=117", lastQuery);
+    }
+
+    /**
+     * The limit is clamped to the range the API accepts (boundaries 1 and 40).
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the Delivery 2 task "MastodonService
+     * update (limit=10 / polling support)", then reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void latestLimitIsClamped() {
+        service("token").fetchLatest("java", 0, "").toCompletableFuture().join();
+        assertEquals("limit=1", lastQuery);
+        service("token").fetchLatest("java", 1, "").toCompletableFuture().join();
+        assertEquals("limit=1", lastQuery);
+        service("token").fetchLatest("java", 41, "").toCompletableFuture().join();
+        assertEquals("limit=40", lastQuery);
+    }
+
+    /**
+     * Failures of the live search are classified like those of the result pages.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the Delivery 2 task "MastodonService
+     * update (limit=10 / polling support)", then reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void latestPostsFailuresAreClassified() {
+        responseStatus = 401;
+        Throwable error = failureOf(service("bad").fetchLatest("java", 10, ""));
+        assertEquals(MastodonException.Kind.AUTHENTICATION, ((MastodonException) error).getKind());
+    }
+
+    /**
+     * Without an access token (missing, empty or blank), no request is sent to Mastodon, for both
+     * the result pages and the live search, and the failure says the token is not configured.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "if mastodonToken is
+     * missing don't call the api and return appropriate error on frontend", then reviewed by the
+     * author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void missingTokenSendsNoRequest() {
+        for (String token : new String[] {null, "", "   "}) {
+            MastodonException pages = assertFailure(service(token), MastodonException.Kind.NOT_CONFIGURED);
+            assertEquals("MASTODON_ACCESS_TOKEN is not set", pages.getMessage());
+            Throwable live = failureOf(service(token).fetchLatest("java", 10, ""));
+            assertEquals(MastodonException.Kind.NOT_CONFIGURED, ((MastodonException) live).getKind());
+        }
+        assertNull(lastPath);
+    }
+
+    /**
+     * An environment file without a token is treated like a missing token: no request is sent.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "if mastodonToken is
+     * missing don't call the api and return appropriate error on frontend", then reviewed by the
+     * author.</p>
+     *
+     * @throws IOException if the temporary file cannot be written
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void environmentFileWithoutTokenSendsNoRequest() throws IOException {
+        Path envFile = Files.createTempFile("mawa-test", ".env");
+        try {
+            Files.writeString(envFile, "MASTODON_BASE_URL=http://127.0.0.1:" + server.getAddress().getPort() + "\n");
+            Throwable error = failureOf(new MastodonService(envFile.toString()).fetchPosts("java", ""));
+            assertEquals(MastodonException.Kind.NOT_CONFIGURED, ((MastodonException) error).getKind());
+            assertNull(lastPath);
+        } finally {
+            Files.deleteIfExists(envFile);
+        }
     }
 }

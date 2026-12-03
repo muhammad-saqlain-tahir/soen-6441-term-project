@@ -33,7 +33,7 @@ import models.Post;
  * @author Saqlain Tahir
  */
 @Singleton
-public class MastodonService {
+public class MastodonService implements MastodonClient {
 
     /** How long a request may take before Mastodon is considered unavailable. */
     static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
@@ -121,6 +121,7 @@ public class MastodonService {
      * @author Alessandro Tiseo
      * @author Saqlain Tahir
      */
+    @Override
     public CompletionStage<List<Post>> fetchPosts(String hashtag, String pointer) {
         String cleanPointer;
                 if (pointer != null) {
@@ -129,6 +130,45 @@ public class MastodonService {
                     cleanPointer = "";
                 }
 
+        String query = "limit=" + MAX_LIMIT;
+        if (!cleanPointer.isEmpty()) {
+            query += "&max_id=" + URLEncoder.encode(cleanPointer, StandardCharsets.UTF_8);
+        }
+        return fetch(hashtag, query);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Uses the {@code since_id} parameter of the tag timeline, so a poll returns only the posts
+     * published after the newest post already shown.
+     *
+     * @author Saqlain Tahir
+     */
+    @Override
+    public CompletionStage<List<Post>> fetchLatest(String hashtag, int limit, String sinceId) {
+        int clamped = Math.max(1, Math.min(MAX_LIMIT, limit));
+        String cleanSinceId = sinceId == null ? "" : sinceId.trim();
+        String query = "limit=" + clamped;
+        if (!cleanSinceId.isEmpty()) {
+            query += "&since_id=" + URLEncoder.encode(cleanSinceId, StandardCharsets.UTF_8);
+        }
+        return fetch(hashtag, query);
+    }
+
+    /**
+     * Sends one asynchronous request to the tag timeline endpoint. Shared by
+     * {@link #fetchPosts(String, String)} and {@link #fetchLatest(String, int, String)}, which only
+     * differ in their query parameters.
+     *
+     * @param hashtag the hashtag without the '#' symbol
+     * @param query   the query string, without the leading {@code ?}
+     * @return a CompletionStage with the posts; it fails with a {@link MastodonException}, of kind
+     *         {@code NOT_CONFIGURED} without sending any request when the access token is missing
+     * @author Alessandro Tiseo
+     * @author Saqlain Tahir
+     */
+    private CompletionStage<List<Post>> fetch(String hashtag, String query) {
         try {
             String mastodonUrl;
             String mastodonToken;
@@ -136,28 +176,26 @@ public class MastodonService {
                 Properties env = loadEnvProperties();
                 mastodonUrl = env.getProperty("MASTODON_BASE_URL", "");
                 mastodonToken = env.getProperty("MASTODON_ACCESS_TOKEN", "");
-                String mastodonClientID = env.getProperty("MASTODON_CLIENT_ID", "");
-                String mastodonClientSecret = env.getProperty("MASTODON_CLIENT_SECRET", "");
             } else {
                 mastodonUrl = baseUrlOverride;
                 mastodonToken = accessTokenOverride;
             }
 
-            String encodedTag = URLEncoder.encode(hashtag, StandardCharsets.UTF_8);
-            String url = mastodonUrl + "/api/v1/timelines/tag/" + encodedTag + "?limit=40";
-            if (!cleanPointer.isEmpty()) {
-                url += "&max_id=" + URLEncoder.encode(cleanPointer, StandardCharsets.UTF_8);
+            // Without a token the request is not sent at all.
+            if (mastodonToken == null || mastodonToken.isBlank()) {
+                return CompletableFuture.failedFuture(new MastodonException(
+                        MastodonException.Kind.NOT_CONFIGURED, "MASTODON_ACCESS_TOKEN is not set"));
             }
+
+            String encodedTag = URLEncoder.encode(hashtag, StandardCharsets.UTF_8);
+            String url = mastodonUrl + "/api/v1/timelines/tag/" + encodedTag + "?" + query;
 
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .header("Accept", "application/json")
                     .timeout(requestTimeout)
+                    .header("Authorization", "Bearer " + mastodonToken.strip())
                     .GET();
-
-            if (mastodonToken != null && !mastodonToken.isEmpty()) {
-                requestBuilder.header("Authorization", "Bearer " + mastodonToken);
-            }
 
             return httpClient.sendAsync(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
                     .handle(this::toPosts);
