@@ -4,7 +4,7 @@ import services.analysis.AuthorStatsAnalyzer;
 import models.Hashtag;
 import models.InvalidHashtagException;
 import services.mastodon.MastodonException;
-import services.mastodon.MastodonService;
+import services.mastodon.MastodonClient;
 import models.PageNavigation;
 import models.Post;
 import services.PostCache;
@@ -42,7 +42,7 @@ public class HomeController extends Controller {
     static final String UNEXPECTED_ERROR =
             "Something went wrong while processing your request. Please try again.";
 
-    private final MastodonService mastodonService;
+    private final MastodonClient mastodonService;
     private final PostCache postCache;
     private final PostDetailsService postDetailsService;
 
@@ -55,7 +55,7 @@ public class HomeController extends Controller {
      * @author Saqlain Tahir
      */
     @Inject
-    public HomeController(MastodonService mastodonService, PostCache postCache) {
+    public HomeController(MastodonClient mastodonService, PostCache postCache) {
         this.mastodonService = mastodonService;
         this.postCache = postCache;
         this.postDetailsService = new PostDetailsService(postCache, new ReadabilityAnalyzer());
@@ -158,6 +158,7 @@ public class HomeController extends Controller {
      *   <li>Mastodon unavailable (unreachable, timeout, 5xx) or rate limiting: 503 Service
      *       Unavailable;</li>
      *   <li>authentication failure, other HTTP errors, malformed data: 502 Bad Gateway;</li>
+     *   <li>access token not configured (Mastodon is not called): 500 Internal Server Error;</li>
      *   <li>anything else: 500 Internal Server Error.</li>
      * </ul>
      *
@@ -182,16 +183,17 @@ public class HomeController extends Controller {
 
     /**
      * Chooses the HTTP status for a Mastodon failure: 503 when trying again later may help, 502
-     * when Mastodon's answer itself was unusable.
+     * when Mastodon's answer itself was unusable, 500 when the application is not configured.
      *
      * @param kind the kind of failure
-     * @return 503 Service Unavailable or 502 Bad Gateway
+     * @return 503 Service Unavailable, 502 Bad Gateway or 500 Internal Server Error
      * @author Saqlain Tahir
      */
     static int statusFor(MastodonException.Kind kind) {
         return switch (kind) {
             case UNAVAILABLE, RATE_LIMITED -> SERVICE_UNAVAILABLE;
             case AUTHENTICATION, HTTP_ERROR, MALFORMED -> BAD_GATEWAY;
+            case NOT_CONFIGURED -> INTERNAL_SERVER_ERROR;
         };
     }
 

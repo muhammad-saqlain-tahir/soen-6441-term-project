@@ -26,7 +26,10 @@ public class MastodonException extends RuntimeException {
         /** Any other unexpected HTTP status. */
         HTTP_ERROR("Mastodon returned an unexpected error. Please try again later."),
         /** The response is not the JSON the API documents. */
-        MALFORMED("Mastodon returned data that could not be read. Please try again later.");
+        MALFORMED("Mastodon returned data that could not be read. Please try again later."),
+        /** The access token is not configured, so no request is sent to Mastodon. */
+        NOT_CONFIGURED("The Mastodon access token is not configured. "
+                + "Please set MASTODON_ACCESS_TOKEN in the .env file.");
 
         private final String userMessage;
 
