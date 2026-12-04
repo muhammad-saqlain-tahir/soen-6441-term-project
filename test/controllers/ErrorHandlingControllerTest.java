@@ -218,6 +218,16 @@ public class ErrorHandlingControllerTest extends WithApplication {
     }
 
     /**
+     * A missing access token gives 500 with the configuration message on every page.
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void missingTokenIs500() {
+        assertMastodonFailure(MastodonException.Kind.NOT_CONFIGURED, 500);
+    }
+
+    /**
      * An unexpected error gives 500 with a generic message, without technical details.
      *
      * @author Saqlain Tahir
@@ -271,6 +281,7 @@ public class ErrorHandlingControllerTest extends WithApplication {
         assertEquals(502, HomeController.statusFor(MastodonException.Kind.AUTHENTICATION));
         assertEquals(502, HomeController.statusFor(MastodonException.Kind.HTTP_ERROR));
         assertEquals(502, HomeController.statusFor(MastodonException.Kind.MALFORMED));
+        assertEquals(500, HomeController.statusFor(MastodonException.Kind.NOT_CONFIGURED));
     }
 
     /**

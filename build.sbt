@@ -25,3 +25,9 @@ jacocoExcludes := Seq(
   "controllers.Reverse*",
   "controllers.javascript.*"
 )
+
+val pekkoVersion = "1.0.3"
+libraryDependencies ++= Seq(
+  "org.apache.pekko" %% "pekko-actor-typed" % pekkoVersion,
+  "org.apache.pekko" %% "pekko-actor-testkit-typed" % pekkoVersion % Test
+)
