@@ -15,7 +15,19 @@ libraryDependencies += "org.apache.pekko" %% "pekko-actor-testkit-typed" % "1.0.
 Compile / doc / javacOptions += "-private"
 
 lazy val javadoc = taskKey[File]("Generates HTML Javadoc (including private members)")
-javadoc := (Compile / doc).value
+javadoc := {
+  (Test / compile).value
+  val output = target.value / "java-javadoc"
+  IO.createDirectory(output)
+  val sources = ((Compile / unmanagedSources).value ++ (Test / unmanagedSources).value)
+    .filter(_.getName.endsWith(".java"))
+  val classpath = (Test / fullClasspath).value.files.mkString(java.io.File.pathSeparator)
+  val options = Seq("-quiet", "-private", "-Xdoclint:none", "-tag", "author:a:Author:", "-encoding", "UTF-8",
+    "-d", output.getAbsolutePath, "-classpath", classpath) ++ sources.map(_.getAbsolutePath)
+  val result = javax.tools.ToolProvider.getSystemDocumentationTool.run(null, null, null, options: _*)
+  if (result != 0) sys.error("Javadoc generation failed")
+  output
+}
 
 // Coverage counts only hand-written code: Play-generated routers, reverse routes and Twirl views are excluded.
 jacocoExcludes := Seq(
@@ -24,10 +36,4 @@ jacocoExcludes := Seq(
   "controllers.routes*",
   "controllers.Reverse*",
   "controllers.javascript.*"
-)
-
-val pekkoVersion = "1.0.3"
-libraryDependencies ++= Seq(
-  "org.apache.pekko" %% "pekko-actor-typed" % pekkoVersion,
-  "org.apache.pekko" %% "pekko-actor-testkit-typed" % pekkoVersion % Test
 )

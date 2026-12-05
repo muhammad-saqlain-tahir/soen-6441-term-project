@@ -1,253 +1,389 @@
 package actors;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 import static support.Fixtures.post;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import models.Post;
-import org.apache.pekko.actor.AbstractActor;
 import org.apache.pekko.actor.ActorRef;
 import org.apache.pekko.actor.ActorSystem;
-import org.apache.pekko.actor.Props;
+import org.apache.pekko.actor.testkit.typed.javadsl.TestKitJunitResource;
+import org.apache.pekko.actor.testkit.typed.javadsl.TestProbe;
 import org.apache.pekko.actor.typed.javadsl.Adapter;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
+import org.junit.After;
+import org.junit.ClassRule;
 import org.junit.Test;
 import play.libs.Json;
-import scala.concurrent.Await;
 import services.PostCache;
+import services.analysis.ReadabilityAnalyzer;
 import services.mastodon.MastodonException;
-import services.mastodon.MastodonService;
+import support.FakeMastodonClient;
 
 /**
- * Unit tests for {@link WebSocketBridgeActor} and {@link WebSocketProtocol}.
- *
+ * Tests the per-user actor with Pekko TestKit probes instead of live Mastodon calls.
+ * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help extend and review the group
+ * actor tests, with explanations of asynchronous replies and test failures.</p>
+ * <p><strong>Prompt summary:</strong> Help identify missing cases and check exact batches,
+ * history, isolation, late replies, shutdown and recovery with controlled responses</p>
  * @author Evan
+ * @author Thomas
  */
 public class WebSocketBridgeActorTest {
-
-    private static ActorSystem system;
+    @ClassRule
+    public static final TestKitJunitResource TEST_KIT = new TestKitJunitResource();
+    private static final ActorSystem system = ActorSystem.create("bridge-test");
+    private final PostCache cache = new PostCache(Clock.systemUTC(), Duration.ofMinutes(5));
+    private final List<ActorRef> bridges = new ArrayList<>();
 
     /**
-     * Stub {@link MastodonService} whose response can be updated between polls.
-     *
-     * @author Evan
+     * Stops the classic system used by Play's bridge actors
+     * @throws Exception if shutdown times out
+     * @author Thomas
      */
-    private static final class StubMastodonService extends MastodonService {
-
-        private final AtomicReference<CompletionStage<List<Post>>> nextResult =
-                new AtomicReference<>(CompletableFuture.completedFuture(List.of()));
-
-        void setPosts(List<Post> posts) {
-            nextResult.set(CompletableFuture.completedFuture(posts));
-        }
-
-        void setFailure(Throwable error) {
-            nextResult.set(CompletableFuture.failedFuture(error));
-        }
-
-        @Override
-        public CompletionStage<List<Post>> fetchPosts(String hashtag, String pointer) {
-            return nextResult.get();
-        }
+    @org.junit.AfterClass
+    public static void shutdownSystem() throws Exception {
+        system.terminate();
+        system.getWhenTerminated().toCompletableFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**
-     * Lightweight probe actor collecting outgoing {@link JsonNode} frames into a queue.
-     *
-     * @author Evan
+     * A connection and its controlled supervisor/output probes.
+     * @param bridge the per-user actor
+     * @param requests the supervised fetch requests
+     * @param output the outgoing JSON frames
+     * @author Thomas
      */
-    private static final class JsonCollectorActor extends AbstractActor {
-
-        private final BlockingQueue<JsonNode> received;
-
-        private JsonCollectorActor(BlockingQueue<JsonNode> received) {
-            this.received = received;
+    private record Session(ActorRef bridge, TestProbe<SupervisorActor.Command> requests, TestProbe<JsonNode> output) {
+        /**
+         * Sends a browser search command.
+         * @param tag the hashtag
+         * @author Thomas
+         */
+        void search(String tag) {
+            search(tag, "");
         }
-
-        static Props props(BlockingQueue<JsonNode> received) {
-            return Props.create(JsonCollectorActor.class, () -> new JsonCollectorActor(received));
+        /**
+         * Sends a browser search with an identifier for frames already in transit.
+         * @param tag the hashtag
+         * @param requestId the browser request identifier
+         * @author Thomas
+         */
+        void search(String tag, String requestId) {
+            bridge.tell(Json.newObject().put("type", "search").put("hashtag", tag)
+                    .put("requestId", requestId), ActorRef.noSender());
         }
-
-        @Override
-        public Receive createReceive() {
-            return receiveBuilder()
-                    .match(JsonNode.class, received::offer)
-                    .build();
+        /**
+         * Takes the next fetch request.
+         * @return the request
+         * @author Thomas
+         */
+        SupervisorActor.FetchLatest request() {
+            return (SupervisorActor.FetchLatest) requests.receiveMessage();
+        }
+        /**
+         * Triggers the active search's next poll without waiting for the timer.
+         * @param generation the current search number
+         * @author Thomas
+         */
+        void poll(long generation) {
+            bridge.tell(new WebSocketBridgeActor.PollTick(generation), ActorRef.noSender());
         }
     }
 
     /**
-     * Starts a classic Pekko {@link ActorSystem} (matching Play's runtime) for the test suite.
-     *
-     * @author Evan
+     * Creates an isolated connection using real analysis actors and a controlled supervisor.
+     * @return the connection
+     * @author Thomas
      */
-    @BeforeClass
-    public static void setupClass() {
-        system = ActorSystem.create("ws-bridge-test");
+    private Session session() {
+        return session(TEST_KIT.spawn(ReadabilityActor.create()));
     }
 
     /**
-     * Terminates the {@link ActorSystem} after all tests finish.
-     *
-     * @throws Exception if termination times out
-     * @author Evan
+     * Creates a connection with a replaceable readability actor for delayed analysis tests.
+     * @param readability the readability actor or probe
+     * @return the connection
+     * @author Thomas
      */
-    @AfterClass
-    public static void teardownClass() throws Exception {
-        Await.ready(system.terminate(), scala.concurrent.duration.Duration.create(5, TimeUnit.SECONDS));
-    }
-
-    private static ObjectNode searchMessage(String hashtag) {
-        ObjectNode node = Json.newObject();
-        node.put("type", WebSocketProtocol.TYPE_SEARCH);
-        node.put("hashtag", hashtag);
-        return node;
+    private Session session(org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readability) {
+        TestProbe<SupervisorActor.Command> requests = TEST_KIT.createTestProbe();
+        TestProbe<JsonNode> output = TEST_KIT.createTestProbe();
+        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(Adapter.toClassic(output.ref()),
+                requests.ref(), cache, readability, TEST_KIT.spawn(AuthorStatsActor.create()), Duration.ofDays(1)));
+        bridges.add(bridge);
+        return new Session(bridge, requests, output);
     }
 
     /**
-     * A new search immediately pushes at most 10 latest posts with stats, readability, history,
-     * and indexes them in {@link PostCache}.
-     *
-     * @throws Exception if waiting for a message is interrupted
-     * @author Evan
+     * Replies with a controlled batch of posts.
+     * @param request the supervised fetch request
+     * @param posts the posts to return
+     * @author Thomas
      */
-    @Test
-    public void initialSearchPushesTenLatestPostsAndIndexesCache() throws Exception {
-        StubMastodonService mastodon = new StubMastodonService();
-        List<Post> twelvePosts = new ArrayList<>();
-        for (int i = 1; i <= 12; i++) {
-            twelvePosts.add(post(String.valueOf(i), "The cat sat."));
+    private static void reply(SupervisorActor.FetchLatest request, List<Post> posts) {
+        request.replyTo().tell(new MastodonFetchActor.PostsFetched(request.hashtag(), posts));
+    }
+
+    /**
+     * Stops each connection and waits for termination, also cancelling its timer.
+     * @author Thomas
+     */
+    @After
+    public void stopConnections() {
+        for (ActorRef bridge : bridges) {
+            system.stop(bridge);
+            TEST_KIT.createTestProbe().expectTerminated(Adapter.toTyped(bridge));
         }
-        mastodon.setPosts(twelvePosts);
-
-        PostCache cache = new PostCache(Clock.systemUTC(), Duration.ofMinutes(5));
-        org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor =
-                Adapter.spawnAnonymous(system, ReadabilityActor.create());
-        BlockingQueue<JsonNode> received = new LinkedBlockingQueue<>();
-        ActorRef out = system.actorOf(JsonCollectorActor.props(received));
-
-        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(
-                out, mastodon, cache, readabilityActor, Duration.ofMinutes(10)));
-
-        bridge.tell(searchMessage("java"), ActorRef.noSender());
-
-        JsonNode msg = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(msg);
-        assertEquals(WebSocketProtocol.TYPE_INITIAL, msg.get("type").asText());
-        assertEquals("java", msg.get("hashtag").asText());
-        assertEquals(10, msg.get("posts").size());
-        assertEquals(10, msg.get("stats").get("totalPosts").asInt());
-        assertEquals("Very easy", msg.get("readability").get("readingEaseLevel").asText());
-        assertEquals("java", msg.get("history").get(0).asText());
-        assertTrue(cache.findById("1").isPresent());
-        assertTrue(cache.findById("12").isEmpty());
-
-        system.stop(bridge);
     }
 
     /**
-     * Periodic polling pushes only newly arrived posts (filtering duplicates) and updates stats.
-     *
-     * @throws Exception if waiting for a message is interrupted
-     * @author Evan
+     * A search displays at most ten distinct posts and publishes its exact author snapshot.
+     * @author Thomas
      */
     @Test
-    public void pollPushesOnlyNewDeduplicatedPosts() throws Exception {
-        StubMastodonService mastodon = new StubMastodonService();
-        Post p1 = post("10", "The cat sat.");
-        Post p2 = post("11", "I am.");
-        mastodon.setPosts(List.of(p1));
-
-        PostCache cache = new PostCache(Clock.systemUTC(), Duration.ofMinutes(5));
-        org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor =
-                Adapter.spawnAnonymous(system, ReadabilityActor.create());
-        BlockingQueue<JsonNode> received = new LinkedBlockingQueue<>();
-        ActorRef out = system.actorOf(JsonCollectorActor.props(received));
-
-        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(
-                out, mastodon, cache, readabilityActor, Duration.ofMillis(120)));
-
-        bridge.tell(searchMessage("java"), ActorRef.noSender());
-
-        JsonNode initial = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(initial);
-        assertEquals(WebSocketProtocol.TYPE_INITIAL, initial.get("type").asText());
-        assertEquals(1, initial.get("posts").size());
-
-        // Same post returned on next poll -> no duplicate frame should be pushed.
-        assertNull(received.poll(260, TimeUnit.MILLISECONDS));
-
-        // Now Mastodon returns a brand-new post alongside the old one.
-        mastodon.setPosts(List.of(p2, p1));
-
-        JsonNode append = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(append);
-        assertEquals(WebSocketProtocol.TYPE_APPEND, append.get("type").asText());
-        assertEquals(1, append.get("posts").size());
-        assertEquals("11", append.get("posts").get(0).get("id").asText());
-        assertEquals(2, append.get("stats").get("totalPosts").asInt());
-        assertTrue(cache.findById("11").isPresent());
-
-        system.stop(bridge);
+    public void initialSearchPushesTenLatestPostsAndIndexesCache() {
+        Session session = session();
+        List<Post> posts = new ArrayList<>();
+        posts.add(post("12", "first"));
+        posts.add(post("12", "duplicate"));
+        for (int i = 11; i >= 1; i--) posts.add(post(String.valueOf(i), "The cat sat."));
+        session.search("java");
+        SupervisorActor.FetchLatest request = session.request();
+        assertEquals("java", request.hashtag());
+        assertEquals("", request.sinceId());
+        reply(request, posts);
+        JsonNode frame = session.output.receiveMessage();
+        assertEquals("initial", frame.path("type").asText());
+        assertEquals(10, frame.path("posts").size());
+        assertEquals("12", frame.path("posts").get(0).path("id").asText());
+        assertEquals("3", frame.path("posts").get(9).path("id").asText());
+        assertEquals(10, frame.path("stats").path("totalPosts").asInt());
+        assertEquals("alice", frame.path("authors").get(0).path("author").asText());
+        assertEquals(10, frame.path("authors").get(0).path("count").asInt());
+        assertEquals("java", frame.path("history").get(0).asText());
+        assertEquals(10, cache.findLiveSearch(frame.path("searchId").asText(), "java").orElseThrow().size());
+        assertTrue(cache.findById("3").isPresent());
+        assertTrue(cache.findById("2").isEmpty());
     }
 
     /**
-     * Invalid hashtags, unsupported message types, and Mastodon failures produce clean error frames.
-     *
-     * @throws Exception if waiting for a message is interrupted
-     * @author Evan
+     * Polls skip seen identifiers both within and between batches and refresh the author corpus.
+     * @author Thomas
      */
     @Test
-    public void invalidInputAndMastodonFailurePushErrorFrames() throws Exception {
-        StubMastodonService mastodon = new StubMastodonService();
-        mastodon.setFailure(new MastodonException(MastodonException.Kind.UNAVAILABLE, "HTTP 503"));
+    public void pollPushesOnlyNewDeduplicatedPosts() {
+        Session session = session();
+        session.search("java");
+        reply(session.request(), List.of(post("10", "old")));
+        String id = session.output.receiveMessage().path("searchId").asText();
+        session.poll(1);
+        SupervisorActor.FetchLatest poll = session.request();
+        assertEquals("10", poll.sinceId());
+        reply(poll, List.of(post("10", "old")));
+        session.output.expectNoMessage(Duration.ofMillis(100));
+        session.poll(1);
+        reply(session.request(), List.of(post("11", "new"), post("11", "repeat"), post("10", "old"),
+                post(null, "invalid"), post("", "invalid"), post("  ", "invalid")));
+        JsonNode frame = session.output.receiveMessage();
+        assertEquals("append", frame.path("type").asText());
+        assertEquals(1, frame.path("posts").size());
+        assertEquals("11", frame.path("posts").get(0).path("id").asText());
+        assertEquals(2, frame.path("authors").get(0).path("count").asInt());
+        assertEquals(List.of("11", "10"), cache.findLiveSearch(id, "java").orElseThrow().stream().map(Post::getId).toList());
+        session.poll(1);
+        assertEquals("11", session.request().sinceId());
+    }
 
-        PostCache cache = new PostCache(Clock.systemUTC(), Duration.ofMinutes(5));
-        org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor =
-                Adapter.spawnAnonymous(system, ReadabilityActor.create());
-        BlockingQueue<JsonNode> received = new LinkedBlockingQueue<>();
-        ActorRef out = system.actorOf(JsonCollectorActor.props(received));
+    /**
+     * Invalid commands never fetch; a failed initial search can retry as an initial batch.
+     * @author Thomas
+     */
+    @Test
+    public void invalidInputAndMastodonFailurePushErrorFrames() {
+        Session session = session();
+        session.poll(0);
+        session.bridge.tell(Json.newObject().put("type", "ping"), ActorRef.noSender());
+        assertEquals("Unsupported WebSocket message type.", session.output.receiveMessage().path("message").asText());
+        session.search("bad tag!");
+        assertEquals("error", session.output.receiveMessage().path("type").asText());
+        session.requests.expectNoMessage(Duration.ofMillis(100));
+        session.search("java");
+        session.request().replyTo().tell(new MastodonFetchActor.FetchFailed("java", "Unavailable"));
+        assertEquals("Unavailable", session.output.receiveMessage().path("message").asText());
+        session.poll(1);
+        reply(session.request(), List.of());
+        JsonNode empty = session.output.receiveMessage();
+        assertEquals("initial", empty.path("type").asText());
+        assertEquals(0, empty.path("posts").size());
+        assertEquals(0, empty.path("stats").path("totalPosts").asInt());
+        session.poll(1);
+        assertEquals("", session.request().sinceId());
+    }
 
-        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(
-                out, mastodon, cache, readabilityActor, Duration.ofMinutes(10)));
+    /**
+     * Histories are recent-first and case-insensitively unique; old fetches and ticks are ignored.
+     * @author Thomas
+     */
+    @Test
+    public void changedSearchIgnoresOldFetchAndKeepsHistory() {
+        Session session = session();
+        session.search("Java");
+        SupervisorActor.FetchLatest old = session.request();
+        session.poll(1);
+        session.requests.expectNoMessage(Duration.ofMillis(100));
+        session.search("scala");
+        reply(session.request(), List.of(post("2", "scala")));
+        assertEquals("scala", session.output.receiveMessage().path("hashtag").asText());
+        reply(old, List.of(post("1", "stale")));
+        session.poll(1);
+        session.output.expectNoMessage(Duration.ofMillis(100));
+        session.requests.expectNoMessage(Duration.ofMillis(100));
+        session.search("java");
+        reply(session.request(), List.of(post("3", "fresh")));
+        JsonNode latest = session.output.receiveMessage();
+        assertEquals(Json.parse("[\"java\",\"scala\"]"), latest.path("history"));
+        assertEquals(1, latest.path("stats").path("totalPosts").asInt());
+    }
 
-        // Unsupported type
-        ObjectNode badType = Json.newObject();
-        badType.put("type", "ping");
-        bridge.tell(badType, ActorRef.noSender());
-        JsonNode badTypeResp = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(badTypeResp);
-        assertEquals(WebSocketProtocol.TYPE_ERROR, badTypeResp.get("type").asText());
+    /**
+     * Delayed analysis from an older search cannot overwrite the current search's snapshot.
+     * @author Thomas
+     */
+    @Test
+    public void changedSearchIgnoresOldAnalysisAndFailure() {
+        TestProbe<ReadabilityActor.Command> readability = TEST_KIT.createTestProbe();
+        Session session = session(readability.ref());
+        session.search("java");
+        reply(session.request(), List.of(post("1", "old")));
+        ReadabilityActor.AnalyzePosts old = (ReadabilityActor.AnalyzePosts) readability.receiveMessage();
+        session.search("scala");
+        reply(session.request(), List.of(post("2", "new")));
+        ReadabilityActor.AnalyzePosts current = (ReadabilityActor.AnalyzePosts) readability.receiveMessage();
+        current.getReplyTo().tell(new ReadabilityActor.ReadabilityResult(new ReadabilityAnalyzer().analyzePosts(current.getPosts())));
+        assertEquals("scala", session.output.receiveMessage().path("hashtag").asText());
+        old.getReplyTo().tell(new ReadabilityActor.ReadabilityResult(new ReadabilityAnalyzer().analyzePosts(old.getPosts())));
+        session.bridge.tell(new WebSocketBridgeActor.AnalysisFailed(1), ActorRef.noSender());
+        session.output.expectNoMessage(Duration.ofMillis(150));
+    }
 
-        // Invalid hashtag
-        bridge.tell(searchMessage("bad hashtag!"), ActorRef.noSender());
-        JsonNode invalidTagResp = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(invalidTagResp);
-        assertEquals(WebSocketProtocol.TYPE_ERROR, invalidTagResp.get("type").asText());
+    /**
+     * Two connections keep separate histories, seen IDs and snapshots even on the same hashtag.
+     * @author Thomas
+     */
+    @Test
+    public void usersStayIsolated() {
+        Session first = session();
+        Session second = session();
+        first.search("java");
+        second.search("java");
+        reply(first.request(), List.of(post("1", "first")));
+        reply(second.request(), List.of(post("1", "second"), post("2", "other")));
+        JsonNode a = first.output.receiveMessage();
+        JsonNode b = second.output.receiveMessage();
+        assertNotEquals(a.path("searchId"), b.path("searchId"));
+        assertEquals(1, cache.findLiveSearch(a.path("searchId").asText(), "java").orElseThrow().size());
+        assertEquals(2, cache.findLiveSearch(b.path("searchId").asText(), "java").orElseThrow().size());
+        first.search("scala");
+        reply(first.request(), List.of());
+        first.output.receiveMessage();
+        second.poll(1);
+        reply(second.request(), List.of(post("3", "third")));
+        assertEquals(Json.parse("[\"java\"]"), second.output.receiveMessage().path("history"));
+    }
 
-        // Mastodon API error
-        bridge.tell(searchMessage("java"), ActorRef.noSender());
-        JsonNode apiError = received.poll(3, TimeUnit.SECONDS);
-        assertNotNull(apiError);
-        assertEquals(WebSocketProtocol.TYPE_ERROR, apiError.get("type").asText());
-        assertEquals("java", apiError.get("hashtag").asText());
-        assertEquals(MastodonException.Kind.UNAVAILABLE.userMessage(), apiError.get("message").asText());
-
+    /**
+     * A real supervised child recovers after a Mastodon error; closing the connection stops polls.
+     * @author Thomas
+     */
+    @Test
+    public void supervisedFailureRecoversAndClosingStopsPolling() {
+        FakeMastodonClient client = new FakeMastodonClient();
+        client.failure = new MastodonException(MastodonException.Kind.UNAVAILABLE, "503");
+        TestProbe<JsonNode> output = TEST_KIT.createTestProbe();
+        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(Adapter.toClassic(output.ref()),
+                TEST_KIT.spawn(SupervisorActor.create(client)), cache, TEST_KIT.spawn(ReadabilityActor.create()),
+                TEST_KIT.spawn(AuthorStatsActor.create()), Duration.ofMillis(100)));
+        bridges.add(bridge);
+        bridge.tell(Json.newObject().put("type", "search").put("hashtag", "java"), ActorRef.noSender());
+        assertEquals("error", output.receiveMessage().path("type").asText());
+        client.failure = null;
+        client.posts = List.of(post("8", "back"));
+        assertEquals("initial", output.receiveMessage().path("type").asText());
+        assertEquals("latest|java|10|", client.calls.get(0));
         system.stop(bridge);
+        TEST_KIT.createTestProbe().expectTerminated(Adapter.toTyped(bridge));
+        bridges.remove(bridge);
+        int count = client.calls.size();
+        output.expectNoMessage(Duration.ofMillis(300));
+        assertEquals(count, client.calls.size());
+    }
+    /**
+     * A supervisor ask timeout is reported and a later poll can still retrieve the initial batch.
+     * @author Thomas
+     */
+    @Test
+    public void fetchTimeoutCanRetry() {
+        Session session = session();
+        session.search("java");
+        session.request();
+        JsonNode error = session.output.receiveMessage(Duration.ofSeconds(20));
+        assertEquals("Unable to retrieve live posts. Please try again.", error.path("message").asText());
+        session.poll(1);
+        reply(session.request(), List.of(post("1", "back")));
+        assertEquals("initial", session.output.receiveMessage().path("type").asText());
+    }
+
+    /**
+     * Failed analysis does not mark posts as seen; a retry can publish the full batch.
+     * @author Thomas
+     */
+    @Test
+    public void analysisTimeoutDoesNotLosePosts() {
+        TestProbe<ReadabilityActor.Command> readability = TEST_KIT.createTestProbe();
+        Session session = session(readability.ref());
+        session.search("java");
+        reply(session.request(), List.of(post("1", "retry me")));
+        readability.receiveMessage();
+        JsonNode error = session.output.receiveMessage(Duration.ofSeconds(20));
+        assertEquals("Unable to analyse live posts. Please try again.", error.path("message").asText());
+        session.poll(1);
+        assertTrue(cache.findById("1").isEmpty());
+        reply(session.request(), List.of(post("1", "retry me")));
+        ReadabilityActor.AnalyzePosts retry = (ReadabilityActor.AnalyzePosts) readability.receiveMessage();
+        retry.getReplyTo().tell(new ReadabilityActor.ReadabilityResult(new ReadabilityAnalyzer().analyzePosts(retry.getPosts())));
+        JsonNode frame = session.output.receiveMessage();
+        assertEquals("initial", frame.path("type").asText());
+        assertEquals("1", frame.path("posts").get(0).path("id").asText());
+    }
+    /**
+     * Frames echo the browser request, even when the same hashtag is searched twice.
+     * Validation errors belong to the rejected request, without changing the valid search.
+     * @author Thomas
+     */
+    @Test
+    public void framesKeepBrowserRequestIdentifiers() {
+        Session session = session();
+        session.search("java", "first");
+        SupervisorActor.FetchLatest old = session.request();
+        session.search("java", "second");
+        reply(session.request(), List.of(post("10", "current")));
+        assertEquals("second", session.output.receiveMessage().path("requestId").asText());
+        reply(old, List.of(post("1", "old")));
+        session.output.expectNoMessage(Duration.ofMillis(100));
+        session.poll(2);
+        reply(session.request(), List.of(post("11", "new")));
+        JsonNode append = session.output.receiveMessage();
+        assertEquals("append", append.path("type").asText());
+        assertEquals("second", append.path("requestId").asText());
+        session.search("bad tag", "invalid");
+        JsonNode invalid = session.output.receiveMessage();
+        assertEquals("error", invalid.path("type").asText());
+        assertEquals("invalid", invalid.path("requestId").asText());
+        session.poll(2);
+        session.request().replyTo().tell(new MastodonFetchActor.FetchFailed("java", "Unavailable"));
+        assertEquals("second", session.output.receiveMessage().path("requestId").asText());
     }
 }

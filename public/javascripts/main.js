@@ -5,6 +5,10 @@
  * immediately renders the 10 latest posts, and dynamically prepends new server-pushed
  * posts along with live statistics and readability updates (no client-side AJAX polling).
  *
+ * GenAI disclosure: I used ChatGPT to help refine and review the existing search handling
+ * and author links, with explanations and tests for delayed frames, reconnection and pagination.
+ *
+ * @author Thomas
  * @author Evan
  */
 (function () {
@@ -40,6 +44,14 @@
   const postsContainer = document.getElementById("posts-container");
   const pagerNav = document.getElementById("pager-nav");
 
+  // Older HTTP pages keep their pagination and author links instead of restarting live results.
+  if (new URLSearchParams(window.location.search).get("maxId")) {
+    setStatus("disconnected", "Older results");
+    return;
+  }
+
+  let requestNumber = 0;
+  let activeRequestId = "";
   let socket = null;
   let pendingHashtag = null;
   let activeHashtag = (hashtagInput && hashtagInput.value ? hashtagInput.value.trim() : "");
@@ -100,13 +112,14 @@
       return;
     }
     activeHashtag = cleaned;
+    activeRequestId = String(++requestNumber);
     if (hashtagInput) {
       hashtagInput.value = cleaned.replace(/^#+/, "");
     }
     hideError();
 
     if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "search", hashtag: cleaned }));
+      socket.send(JSON.stringify({ type: "search", hashtag: cleaned, requestId: activeRequestId }));
       setStatus("connected", "Live · #" + cleaned.replace(/^#+/, ""));
     } else {
       pendingHashtag = cleaned;
@@ -137,7 +150,7 @@
     }
   }
 
-  function updateAnalysisLinks(hashtag, hasPosts) {
+  function updateAnalysisLinks(hashtag, hasPosts, searchId) {
     if (!analysisLinks) {
       return;
     }
@@ -150,7 +163,7 @@
       wordStatsLink.href = "/words?hashtag=" + encoded + "&maxId=";
     }
     if (authorStatsLink) {
-      authorStatsLink.href = "/authors?hashtag=" + encoded + "&maxId=";
+      authorStatsLink.href = "/authors?hashtag=" + encoded + "&maxId=&searchId=" + encodeURIComponent(searchId || "");
     }
     analysisLinks.hidden = false;
   }
@@ -249,7 +262,7 @@
 
     const posts = Array.isArray(payload.posts) ? payload.posts : [];
     updateStats(activeHashtag, payload.stats, payload.readability);
-    updateAnalysisLinks(activeHashtag, posts.length > 0);
+    updateAnalysisLinks(activeHashtag, posts.length > 0, payload.searchId);
     updateHistory(payload.history);
 
     if (!postsContainer) {
@@ -275,7 +288,7 @@
       return;
     }
     updateStats(payload.hashtag || activeHashtag, payload.stats, payload.readability);
-    updateAnalysisLinks(payload.hashtag || activeHashtag, true);
+    updateAnalysisLinks(payload.hashtag || activeHashtag, true, payload.searchId);
     updateHistory(payload.history);
 
     if (!postsContainer) {
@@ -304,6 +317,10 @@
       return;
     }
 
+    if (payload.requestId !== activeRequestId) {
+      return;
+    }
+
     if (payload.type === "initial") {
       handleInitial(payload);
     } else if (payload.type === "append") {
@@ -315,27 +332,33 @@
 
   function connect() {
     setStatus("connecting", "Connecting…");
-    socket = new WebSocket(buildWsUrl());
+    const connectedSocket = new WebSocket(buildWsUrl());
+    socket = connectedSocket;
 
-    socket.addEventListener("open", function () {
+    connectedSocket.addEventListener("open", function () {
+      if (connectedSocket !== socket) return;
       reconnectDelayMs = 1500;
       setStatus("connected", activeHashtag ? "Live · #" + activeHashtag : "Live connected");
       const target = pendingHashtag || activeHashtag;
       pendingHashtag = null;
-      if (target && errorBanner && errorBanner.hidden) {
+      if (target) {
         sendSearch(target);
       }
     });
 
-    socket.addEventListener("message", handleMessage);
+    connectedSocket.addEventListener("message", function (event) {
+      if (connectedSocket === socket) handleMessage(event);
+    });
 
-    socket.addEventListener("close", function () {
+    connectedSocket.addEventListener("close", function () {
+      if (connectedSocket !== socket) return;
       setStatus("disconnected", "Reconnecting…");
       setTimeout(connect, reconnectDelayMs);
       reconnectDelayMs = Math.min(reconnectDelayMs * 2, 10000);
     });
 
-    socket.addEventListener("error", function () {
+    connectedSocket.addEventListener("error", function () {
+      if (connectedSocket !== socket) return;
       setStatus("disconnected", "Connection issue");
     });
   }

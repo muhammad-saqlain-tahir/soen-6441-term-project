@@ -1,13 +1,15 @@
 package actors;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletionException;
-import java.util.stream.Collectors;
+import java.util.UUID;
+import java.util.concurrent.CompletionStage;
+import models.AuthorStatistics;
 import models.Hashtag;
 import models.InvalidHashtagException;
 import models.Post;
@@ -19,197 +21,133 @@ import org.apache.pekko.actor.Props;
 import org.apache.pekko.actor.typed.Scheduler;
 import org.apache.pekko.actor.typed.javadsl.Adapter;
 import org.apache.pekko.actor.typed.javadsl.AskPattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import services.PostCache;
 import services.analysis.StatisticalAnalyzer;
-import services.mastodon.MastodonException;
-import services.mastodon.MastodonService;
 
 /**
- * Per-connection WebSocket actor bridging a browser session with Mastodon polling and
- * {@link ReadabilityActor}.
+ * Keeps one user's search, history and seen post identifiers for a WebSocket connection.
+ * Fetches through the supervisor and pushes results after the analysis actors reply.
  *
- * <p>One instance is created for each WebSocket connection. It keeps the user's search history,
- * populates the 10 latest posts immediately upon a new search, and periodically pushes new
- * deduplicated posts over the WebSocket without client-side polling.</p>
+ * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help adapt the existing WebSocket
+ * bridge, review the supervisor and author integration, and develop tests.</p>
+ * <p><strong>Prompt summary:</strong> Explain asynchronous search replies, help identify
+ * integration issues, and check history, duplicate posts and error recovery with tests.</p>
  *
- * <p>All outgoing JSON frames follow {@link WebSocketProtocol}, allowing the team's full
- * {@code UserActor} / {@code SupervisorActor} pipeline to plug directly into the same contract.</p>
+ * Browser request identifiers also protect against frames already in transit
  *
  * @author Evan
+ * @author Thomas
  */
 public class WebSocketBridgeActor extends AbstractActor {
-
-    private static final Logger LOG = LoggerFactory.getLogger(WebSocketBridgeActor.class);
-
-    /** Number of latest posts immediately pushed when starting a new search. */
     static final int INITIAL_BATCH_SIZE = 10;
-
-    /** Default interval between server-side refreshes for the active search. */
     static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(10);
-
-    private static final Duration ASK_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration ASK_TIMEOUT = Duration.ofSeconds(15);
 
     /**
-     * Internal tick message triggering a server-side poll for the active hashtag.
-     *
-     * @author Evan
+     * Requests another poll, only for the search that scheduled it.
+     * @param generation the search generation
+     * @author Thomas
      */
-    private static final class PollTick {
-        private final long searchGeneration;
-
-        private PollTick(long searchGeneration) {
-            this.searchGeneration = searchGeneration;
-        }
+    record PollTick(long generation) {
     }
 
     /**
-     * Internal message carrying fetched posts and their corpus readability back to this actor.
-     *
-     * @author Evan
+     * Carries a supervised fetch outcome back to the actor thread.
+     * @param generation the requesting search generation
+     * @param response the supervisor reply
+     * @param error an ask failure, or null
+     * @author Thomas
      */
-    private static final class FetchCompleted {
-        private final long searchGeneration;
-        private final String hashtag;
-        private final boolean initial;
-        private final List<Post> fetchedPosts;
-
-        private FetchCompleted(long searchGeneration, String hashtag, boolean initial, List<Post> fetchedPosts) {
-            this.searchGeneration = searchGeneration;
-            this.hashtag = hashtag;
-            this.initial = initial;
-            this.fetchedPosts = fetchedPosts;
-        }
+    record FetchCompleted(long generation, MastodonFetchActor.Response response, Throwable error) {
     }
 
     /**
-     * Internal message carrying the readability score computed by {@link ReadabilityActor}.
-     *
-     * @author Evan
+     * Carries a complete snapshot, ready to display, back to the actor thread.
+     * @param generation the requesting search generation
+     * @param posts the new posts in this batch
+     * @param allPosts all displayed posts after this batch
+     * @param readability the corpus readability
+     * @param authors the author ranking
+     * @author Thomas
      */
-    private static final class ReadabilityReady {
-        private final long searchGeneration;
-        private final String hashtag;
-        private final boolean initial;
-        private final List<Post> postsToSend;
-        private final List<Post> allDisplayedPosts;
-        private final ReadabilityScore readability;
-
-        private ReadabilityReady(
-                long searchGeneration,
-                String hashtag,
-                boolean initial,
-                List<Post> postsToSend,
-                List<Post> allDisplayedPosts,
-                ReadabilityScore readability) {
-            this.searchGeneration = searchGeneration;
-            this.hashtag = hashtag;
-            this.initial = initial;
-            this.postsToSend = postsToSend;
-            this.allDisplayedPosts = allDisplayedPosts;
-            this.readability = readability;
-        }
+    record AnalysisReady(long generation, List<Post> posts, List<Post> allPosts,
+                         ReadabilityScore readability, AuthorStatistics authors) {
     }
 
     /**
-     * Internal message reporting an asynchronous Mastodon or actor failure.
-     *
-     * @author Evan
+     * Reports an analysis failure without changing the displayed posts.
+     * @param generation the requesting search generation
+     * @author Thomas
      */
-    private static final class FetchFailed {
-        private final long searchGeneration;
-        private final String hashtag;
-        private final Throwable error;
-
-        private FetchFailed(long searchGeneration, String hashtag, Throwable error) {
-            this.searchGeneration = searchGeneration;
-            this.hashtag = hashtag;
-            this.error = error;
-        }
+    record AnalysisFailed(long generation) {
     }
 
     private final ActorRef out;
-    private final MastodonService mastodonService;
-    private final PostCache postCache;
+    private final org.apache.pekko.actor.typed.ActorRef<SupervisorActor.Command> supervisor;
     private final org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor;
+    private final org.apache.pekko.actor.typed.ActorRef<AuthorStatsActor.Command> authorActor;
+    private final PostCache postCache;
     private final Duration pollInterval;
-
     private final List<String> searchHistory = new ArrayList<>();
-    private final Set<String> seenPostIds = new LinkedHashSet<>();
+    private final Set<String> seenPostIds = new HashSet<>();
     private final List<Post> displayedPosts = new ArrayList<>();
     private String activeHashtag = "";
-    private long searchGeneration = 0L;
+    private String searchId = "";
+    private String requestId = "";
+    private long searchGeneration;
+    private boolean inFlight;
+    private boolean initial = true;
     private Cancellable pollSchedule;
 
     /**
-     * Creates {@link Props} for a {@link WebSocketBridgeActor} with the default poll interval.
-     *
-     * @param out              the Play WebSocket outbound actor reference
-     * @param mastodonService  service used to fetch Mastodon posts
-     * @param postCache        cache where retrieved posts are indexed for {@code /post/:id}
-     * @param readabilityActor typed actor computing corpus readability
-     * @return the {@link Props}
-     * @author Evan
+     * Creates one bridge with a configurable server polling interval.
+     * @param out the WebSocket output
+     * @param supervisor the supervised Mastodon fetcher
+     * @param postCache the cache for details and live author pages
+     * @param readabilityActor the existing readability actor
+     * @param authorActor the author statistics actor
+     * @param pollInterval the server polling interval
+     * @return the actor properties
+     * @author Thomas
      */
-    public static Props props(
-            ActorRef out,
-            MastodonService mastodonService,
-            PostCache postCache,
-            org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor) {
-        return props(out, mastodonService, postCache, readabilityActor, DEFAULT_POLL_INTERVAL);
-    }
-
-    /**
-     * Creates {@link Props} for a {@link WebSocketBridgeActor} with a custom poll interval
-     * (useful for testing).
-     *
-     * @param out              the Play WebSocket outbound actor reference
-     * @param mastodonService  service used to fetch Mastodon posts
-     * @param postCache        cache where retrieved posts are indexed
-     * @param readabilityActor typed actor computing corpus readability
-     * @param pollInterval     delay between server-side refreshes
-     * @return the {@link Props}
-     * @author Evan
-     */
-    public static Props props(
-            ActorRef out,
-            MastodonService mastodonService,
+    public static Props props(ActorRef out,
+            org.apache.pekko.actor.typed.ActorRef<SupervisorActor.Command> supervisor,
             PostCache postCache,
             org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor,
+            org.apache.pekko.actor.typed.ActorRef<AuthorStatsActor.Command> authorActor,
             Duration pollInterval) {
-        return Props.create(
-                WebSocketBridgeActor.class,
-                () -> new WebSocketBridgeActor(out, mastodonService, postCache, readabilityActor, pollInterval));
+        return Props.create(WebSocketBridgeActor.class,
+                () -> new WebSocketBridgeActor(out, supervisor, postCache, readabilityActor, authorActor, pollInterval));
     }
 
     /**
-     * Constructs the actor.
-     *
-     * @param out              the Play WebSocket outbound actor reference
-     * @param mastodonService  service used to fetch Mastodon posts
-     * @param postCache        cache where retrieved posts are indexed
-     * @param readabilityActor typed actor computing corpus readability
-     * @param pollInterval     delay between server-side refreshes
-     * @author Evan
+     * Keeps the connection's dependencies; mutable search state stays inside this actor.
+     * @param out the WebSocket output
+     * @param supervisor the supervised fetcher
+     * @param postCache the post cache
+     * @param readabilityActor the readability actor
+     * @param authorActor the author actor
+     * @param pollInterval the polling interval
+     * @author Thomas
      */
-    private WebSocketBridgeActor(
-            ActorRef out,
-            MastodonService mastodonService,
+    private WebSocketBridgeActor(ActorRef out,
+            org.apache.pekko.actor.typed.ActorRef<SupervisorActor.Command> supervisor,
             PostCache postCache,
             org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor,
+            org.apache.pekko.actor.typed.ActorRef<AuthorStatsActor.Command> authorActor,
             Duration pollInterval) {
         this.out = out;
-        this.mastodonService = mastodonService;
+        this.supervisor = supervisor;
         this.postCache = postCache;
         this.readabilityActor = readabilityActor;
+        this.authorActor = authorActor;
         this.pollInterval = pollInterval;
     }
 
     /**
-     * Cancels any scheduled polling task when the WebSocket connection closes.
-     *
-     * @author Evan
+     * Stops the server timer when the connection closes. Snapshots keep the cache TTL so
+     * navigating to the author page still works after the browser closes its WebSocket.
+     * @author Thomas
      */
     @Override
     public void postStop() {
@@ -217,10 +155,9 @@ public class WebSocketBridgeActor extends AbstractActor {
     }
 
     /**
-     * Defines the message handlers for incoming client JSON frames and internal async callbacks.
-     *
+     * Handles browser messages, timer ticks and asynchronous replies.
      * @return the receive behavior
-     * @author Evan
+     * @author Thomas
      */
     @Override
     public Receive createReceive() {
@@ -228,235 +165,183 @@ public class WebSocketBridgeActor extends AbstractActor {
                 .match(JsonNode.class, this::onClientMessage)
                 .match(PollTick.class, this::onPollTick)
                 .match(FetchCompleted.class, this::onFetchCompleted)
-                .match(ReadabilityReady.class, this::onReadabilityReady)
-                .match(FetchFailed.class, this::onFetchFailed)
+                .match(AnalysisReady.class, this::onAnalysisReady)
+                .match(AnalysisFailed.class, failed -> fail(failed.generation(),
+                        "Unable to analyse live posts. Please try again."))
                 .build();
     }
 
     /**
-     * Handles a JSON message sent by the browser client.
-     *
-     * @param payload the incoming JSON payload
-     * @author Evan
+     * Validates the browser request before resetting the search state.
+     * @param payload the incoming JSON
+     * @author Thomas
      */
     private void onClientMessage(JsonNode payload) {
-        String type = WebSocketProtocol.readType(payload);
-        if (!WebSocketProtocol.TYPE_SEARCH.equals(type)) {
-            out.tell(WebSocketProtocol.errorMessage(activeHashtag, "Unsupported WebSocket message type."), getSelf());
+        String incomingRequestId = payload.path("requestId").asText("");
+        if (!WebSocketProtocol.TYPE_SEARCH.equals(WebSocketProtocol.readType(payload))) {
+            sendError("Unsupported WebSocket message type.", incomingRequestId);
             return;
         }
-
-        String rawHashtag = WebSocketProtocol.readHashtag(payload);
-        String cleanTag;
+        String hashtag;
         try {
-            cleanTag = Hashtag.parse(rawHashtag);
-        } catch (InvalidHashtagException e) {
-            out.tell(WebSocketProtocol.errorMessage(rawHashtag.strip(), e.getMessage()), getSelf());
+            hashtag = Hashtag.parse(WebSocketProtocol.readHashtag(payload));
+        } catch (InvalidHashtagException error) {
+            sendError(error.getMessage(), incomingRequestId);
             return;
         }
-
-        startSearch(cleanTag);
-    }
-
-    /**
-     * Starts a new reactive search for the validated hashtag, resetting state and scheduling
-     * periodic server-side updates.
-     *
-     * @param cleanTag the validated hashtag
-     * @author Evan
-     */
-    private void startSearch(String cleanTag) {
         cancelPolling();
+        requestId = incomingRequestId;
         searchGeneration++;
-        activeHashtag = cleanTag;
+        activeHashtag = hashtag;
+        searchId = UUID.randomUUID().toString();
         seenPostIds.clear();
         displayedPosts.clear();
-        recordHistory(cleanTag);
-
-        long generation = searchGeneration;
-        fetchAndDispatch(generation, cleanTag, true);
-
+        initial = true;
+        inFlight = false;
+        searchHistory.removeIf(existing -> existing.equalsIgnoreCase(hashtag));
+        searchHistory.add(0, hashtag);
+        onPollTick(new PollTick(searchGeneration));
         pollSchedule = getContext().getSystem().scheduler().scheduleWithFixedDelay(
-                pollInterval,
-                pollInterval,
-                getSelf(),
-                new PollTick(generation),
-                getContext().getDispatcher(),
-                getSelf());
+                pollInterval, pollInterval, getSelf(), new PollTick(searchGeneration),
+                getContext().getDispatcher(), getSelf());
     }
 
     /**
-     * Handles a periodic server-side poll tick for the active search.
-     *
-     * @param tick the poll tick
-     * @author Evan
+     * Starts at most one fetch and analysis at a time for the active search.
+     * @param tick the scheduled poll
+     * @author Thomas
      */
     private void onPollTick(PollTick tick) {
-        if (tick.searchGeneration != searchGeneration || activeHashtag.isEmpty()) {
+        if (tick.generation() != searchGeneration || activeHashtag.isEmpty() || inFlight) {
             return;
         }
-        fetchAndDispatch(tick.searchGeneration, activeHashtag, false);
-    }
-
-    /**
-     * Fetches posts asynchronously from {@link MastodonService} and pipes the result back to self.
-     *
-     * @param generation the search generation token
-     * @param hashtag    the hashtag to fetch
-     * @param initial    {@code true} for the first load (10 latest posts), {@code false} for updates
-     * @author Evan
-     */
-    private void fetchAndDispatch(long generation, String hashtag, boolean initial) {
+        inFlight = true;
+        String sinceId = displayedPosts.isEmpty() ? "" : displayedPosts.get(0).getId();
         ActorRef self = getSelf();
-        mastodonService.fetchPosts(hashtag, "").whenComplete((posts, error) -> {
-            if (error != null) {
-                self.tell(new FetchFailed(generation, hashtag, error), ActorRef.noSender());
-            } else {
-                self.tell(new FetchCompleted(generation, hashtag, initial, posts), ActorRef.noSender());
-            }
-        });
+        AskPattern.<SupervisorActor.Command, MastodonFetchActor.Response>ask(supervisor,
+                replyTo -> new SupervisorActor.FetchLatest(activeHashtag, sinceId, replyTo),
+                ASK_TIMEOUT, scheduler())
+                .whenComplete((reply, error) -> self.tell(
+                        new FetchCompleted(tick.generation(), reply, error), ActorRef.noSender()));
     }
 
     /**
-     * Processes fetched posts: slices the initial 10 posts or filters unseen posts on updates,
-     * indexes them in {@link PostCache}, and asks {@link ReadabilityActor} for the corpus score.
-     *
-     * @param completed the completed fetch payload
-     * @author Evan
+     * Removes duplicate identifiers within and between batches, then asks the analysis actors
+     * @param completed the fetch outcome
+     * @author Thomas
      */
     private void onFetchCompleted(FetchCompleted completed) {
-        if (completed.searchGeneration != searchGeneration) {
+        if (completed.generation() != searchGeneration) {
             return;
         }
-
-        List<Post> incoming = completed.fetchedPosts == null ? List.of() : completed.fetchedPosts;
-        List<Post> toSend;
-        if (completed.initial) {
-            toSend = incoming.stream()
-                    .limit(INITIAL_BATCH_SIZE)
-                    .collect(Collectors.toList());
-            for (Post post : toSend) {
-                seenPostIds.add(post.getId());
-            }
-            displayedPosts.addAll(toSend);
-        } else {
-            toSend = incoming.stream()
-                    .filter(post -> post != null && post.getId() != null && !seenPostIds.contains(post.getId()))
-                    .collect(Collectors.toList());
-            if (toSend.isEmpty()) {
-                return;
-            }
-            for (Post post : toSend) {
-                seenPostIds.add(post.getId());
-            }
-            displayedPosts.addAll(0, toSend);
+        if (completed.error() != null) {
+            fail(completed.generation(), "Unable to retrieve live posts. Please try again.");
+            return;
         }
-
-        postCache.indexPosts(toSend);
-        List<Post> snapshotAll = new ArrayList<>(displayedPosts);
-        Scheduler typedScheduler = Adapter.toTyped(getContext().getSystem()).scheduler();
+        if (completed.response() instanceof MastodonFetchActor.FetchFailed failed) {
+            fail(completed.generation(), failed.userMessage());
+            return;
+        }
+        List<Post> incoming = ((MastodonFetchActor.PostsFetched) completed.response()).posts();
+        Set<String> batchIds = new HashSet<>(seenPostIds);
+        List<Post> toSend = new ArrayList<>();
+        for (Post post : incoming) {
+            if (post.getId() != null && !post.getId().isBlank() && batchIds.add(post.getId())) {
+                toSend.add(post);
+            }
+        }
+        if (initial && toSend.size() > INITIAL_BATCH_SIZE) {
+            toSend = new ArrayList<>(toSend.subList(0, INITIAL_BATCH_SIZE));
+        }
+        if (!initial && toSend.isEmpty()) {
+            postCache.rememberLiveSearch(searchId, activeHashtag, displayedPosts);
+            inFlight = false;
+            return;
+        }
+        List<Post> allPosts = new ArrayList<>(toSend);
+        allPosts.addAll(displayedPosts);
+        List<Post> batch = List.copyOf(toSend);
+        String hashtag = activeHashtag;
+        CompletionStage<ReadabilityActor.ReadabilityResult> readability = AskPattern.ask(readabilityActor,
+                replyTo -> new ReadabilityActor.AnalyzePosts(allPosts, replyTo), ASK_TIMEOUT, scheduler());
+        CompletionStage<AuthorStatsActor.AuthorStatsComputed> authors = AskPattern.ask(authorActor,
+                replyTo -> new AuthorStatsActor.ComputeAuthorStats(hashtag, "", allPosts, replyTo),
+                ASK_TIMEOUT, scheduler());
         ActorRef self = getSelf();
-
-        AskPattern.<ReadabilityActor.Command, ReadabilityActor.ReadabilityResult>ask(
-                        readabilityActor,
-                        replyTo -> new ReadabilityActor.AnalyzePosts(snapshotAll, replyTo),
-                        ASK_TIMEOUT,
-                        typedScheduler)
-                .whenComplete((result, error) -> {
-                    if (error != null) {
-                        self.tell(new FetchFailed(completed.searchGeneration, completed.hashtag, error),
-                                ActorRef.noSender());
-                    } else {
-                        self.tell(new ReadabilityReady(
-                                completed.searchGeneration,
-                                completed.hashtag,
-                                completed.initial,
-                                toSend,
-                                snapshotAll,
-                                result.getScore()), ActorRef.noSender());
-                    }
-                });
+        readability.thenCombine(authors, (score, ranking) -> new AnalysisReady(completed.generation(),
+                batch, allPosts, score.getScore(), ranking.statistics()))
+                .whenComplete((ready, error) -> self.tell(error == null ? ready
+                        : new AnalysisFailed(completed.generation()), ActorRef.noSender()));
     }
 
     /**
-     * Pushes the final JSON payload to the browser once {@link ReadabilityActor} has responded.
-     *
-     * @param ready the completed readability payload
-     * @author Evan
+     * Commits only a fully analysed snapshot, then publishes its identifier and ranking
+     * @param ready the analysis outcome
+     * @author Thomas
      */
-    private void onReadabilityReady(ReadabilityReady ready) {
-        if (ready.searchGeneration != searchGeneration) {
+    private void onAnalysisReady(AnalysisReady ready) {
+        if (ready.generation() != searchGeneration) {
             return;
         }
-        String type = ready.initial ? WebSocketProtocol.TYPE_INITIAL : WebSocketProtocol.TYPE_APPEND;
-        StatisticalAnalyzer stats = StatisticalAnalyzer.analyze(ready.allDisplayedPosts);
-        JsonNode message = WebSocketProtocol.postsMessage(
-                type,
-                ready.hashtag,
-                ready.postsToSend,
-                stats,
-                ready.readability,
-                searchHistory);
+        displayedPosts.clear();
+        displayedPosts.addAll(ready.allPosts());
+        ready.posts().forEach(post -> seenPostIds.add(post.getId()));
+        postCache.indexPosts(ready.posts());
+        postCache.rememberLiveSearch(searchId, activeHashtag, displayedPosts);
+        ObjectNode message = WebSocketProtocol.postsMessage(
+                initial ? WebSocketProtocol.TYPE_INITIAL : WebSocketProtocol.TYPE_APPEND,
+                activeHashtag, ready.posts(), StatisticalAnalyzer.analyze(displayedPosts),
+                ready.readability(), searchHistory);
+        message.put("searchId", searchId);
+        message.put("requestId", requestId);
+        message.set("authors", play.libs.Json.toJson(ready.authors().authors()));
         out.tell(message, getSelf());
+        initial = false;
+        inFlight = false;
     }
 
     /**
-     * Pushes a user-friendly error message to the browser when Mastodon or an actor fails.
-     *
-     * @param failed the failure event
-     * @author Evan
+     * Reports only current failures and leaves the next poll free to retry.
+     * @param generation the failed search generation
+     * @param message the user-friendly message
+     * @author Thomas
      */
-    private void onFetchFailed(FetchFailed failed) {
-        if (failed.searchGeneration != searchGeneration) {
+    private void fail(long generation, String message) {
+        if (generation != searchGeneration) {
             return;
         }
-        Throwable cause = unwrap(failed.error);
-        String userMessage;
-        if (cause instanceof MastodonException mastodonError) {
-            LOG.warn("WebSocket Mastodon fetch failed for '{}' ({})", failed.hashtag, mastodonError.getKind(), mastodonError);
-            userMessage = mastodonError.getKind().userMessage();
-        } else {
-            LOG.error("Unexpected WebSocket failure for hashtag '{}'", failed.hashtag, cause);
-            userMessage = "Something went wrong while fetching live updates. Please try again.";
-        }
-        out.tell(WebSocketProtocol.errorMessage(failed.hashtag, userMessage), getSelf());
+        inFlight = false;
+        sendError(message, requestId);
     }
 
     /**
-     * Records a hashtag at the top of the user's search history without duplicates.
-     *
-     * @param cleanTag the normalised hashtag
-     * @author Evan
+     * Tags errors with the browser request so old frames can be ignored after a new search
+     * @param message the user-friendly error
+     * @param failedRequestId the browser request identifier
+     * @author Thomas
      */
-    private void recordHistory(String cleanTag) {
-        searchHistory.removeIf(existing -> existing.equalsIgnoreCase(cleanTag));
-        searchHistory.add(0, cleanTag);
+    private void sendError(String message, String failedRequestId) {
+        out.tell(WebSocketProtocol.errorMessage(activeHashtag, message)
+                .put("requestId", failedRequestId), getSelf());
     }
 
     /**
-     * Cancels the active polling schedule if present.
-     *
-     * @author Evan
+     * Returns Play's typed scheduler for non-blocking asks.
+     * @return the scheduler
+     * @author Thomas
+     */
+    private Scheduler scheduler() {
+        return Adapter.toTyped(getContext().getSystem()).scheduler();
+    }
+
+    /**
+     * Cancels the previous search's timer, if any.
+     * @author Thomas
      */
     private void cancelPolling() {
-        if (pollSchedule != null && !pollSchedule.isCancelled()) {
+        if (pollSchedule != null) {
             pollSchedule.cancel();
             pollSchedule = null;
         }
-    }
-
-    /**
-     * Unwraps {@link CompletionException} wrappers around asynchronous failures.
-     *
-     * @param error the failure
-     * @return the underlying cause
-     * @author Evan
-     */
-    private static Throwable unwrap(Throwable error) {
-        Throwable cause = error;
-        while (cause instanceof CompletionException && cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return cause;
     }
 }

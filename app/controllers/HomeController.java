@@ -1,8 +1,9 @@
 package controllers;
 
 import actors.ReadabilityActor;
+import actors.AuthorStatsActor;
+import actors.MastodonSupervisor;
 import actors.WebSocketBridgeActor;
-import services.analysis.AuthorStatsAnalyzer;
 import models.Hashtag;
 import models.InvalidHashtagException;
 import services.mastodon.MastodonException;
@@ -22,11 +23,13 @@ import play.libs.streams.ActorFlow;
 import play.mvc.Controller;
 import play.mvc.Result;
 import play.mvc.WebSocket;
+import play.libs.F.Either;
 import play.twirl.api.Html;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.inject.Inject;
+import javax.inject.Singleton;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -43,6 +46,7 @@ import java.util.concurrent.CompletionStage;
  * 
  * @author Team
  */
+@Singleton
 public class HomeController extends Controller {
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeController.class);
@@ -53,7 +57,9 @@ public class HomeController extends Controller {
 
     private static final Duration ACTOR_ASK_TIMEOUT = Duration.ofSeconds(5);
 
-    private final MastodonService mastodonService;
+    private final MastodonClient mastodonService;
+    private final MastodonSupervisor supervisor;
+    private final ActorRef<AuthorStatsActor.Command> authorActor;
     private final PostCache postCache;
     private final ActorSystem actorSystem;
     private final Materializer materializer;
@@ -61,23 +67,28 @@ public class HomeController extends Controller {
     private final Scheduler scheduler;
 
     /**
-     * Constructor for a variable to call when loading posts.
+     * Constructor for a variable to call when loading posts
      *
      * @param mastodonService variable to fetch Mastodon posts
      * @param postCache       cache of the pages already retrieved, so Mastodon is not queried twice
      * @param actorSystem     Play's Pekko actor system used to spawn actors
      * @param materializer    Pekko Streams materializer used by WebSocket flows
+     * @param supervisor      the supervised Mastodon fetcher
+     * @author Thomas
      * @author Alessandro Tiseo
      * @author Saqlain Tahir
      * @author Evan
      */
     @Inject
     public HomeController(
-            MastodonService mastodonService,
+            MastodonClient mastodonService,
             PostCache postCache,
             ActorSystem actorSystem,
-            Materializer materializer) {
+            Materializer materializer,
+            MastodonSupervisor supervisor) {
         this.mastodonService = mastodonService;
+        this.supervisor = supervisor;
+        this.authorActor = Adapter.spawn(actorSystem, AuthorStatsActor.create(), "author-stats-actor");
         this.postCache = postCache;
         this.actorSystem = actorSystem;
         this.materializer = materializer;
@@ -88,15 +99,23 @@ public class HomeController extends Controller {
     /**
      * Opens a reactive JSON WebSocket stream backed by one per-connection actor instance.
      *
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help adapt and review the
+     * existing WebSocket route, with explanations of actor integration and origin tests</p>
+     *
      * @return a Play {@link WebSocket} endpoint
      * @author Evan
+     * @author Thomas
      */
     public WebSocket ws() {
-        return WebSocket.Json.accept(request ->
-                ActorFlow.actorRef(
-                        out -> WebSocketBridgeActor.props(out, mastodonService, postCache, readabilityActor),
-                        actorSystem,
-                        materializer));
+        return WebSocket.Json.acceptOrResult(request -> {
+            String expectedOrigin = (request.secure() ? "https://" : "http://") + request.host();
+            if (!expectedOrigin.equals(request.header("Origin").orElse(""))) {
+                return CompletableFuture.completedFuture(Either.Left(forbidden("Unexpected WebSocket origin.")));
+            }
+            return CompletableFuture.completedFuture(Either.Right(ActorFlow.actorRef(
+                    out -> WebSocketBridgeActor.props(out, supervisor.ref(), postCache,
+                            readabilityActor, authorActor, Duration.ofSeconds(10)), actorSystem, materializer)));
+        });
     }
 
     /**
@@ -149,21 +168,47 @@ public class HomeController extends Controller {
     }
 
     /**
-     * Shows author counts for the selected page of posts.
+     * Shows author counts for the selected HTTP page or live search snapshot.
      *
-     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to check if my code is working</p>
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help adapt the existing author
+     * action to the actor flow, review the live search integration and develop tests.</p>
+     * <p><strong>Prompt summary:</strong> Explain how to keep each search corpus separate,
+     * help identify integration issues, and check HTTP pages and live snapshots with tests.</p>
      *
      * @param hashtag the hashtag searched
      * @param maxId pointer ID of the page, or an empty string for the first page
+     * @param searchId live search identifier, empty for the HTTP page
      * @return the author analysis page, or the same error pages as
      *         {@link #search(String, String, String)}
      * @author Thomas
      */
-    public CompletionStage<Result> authors(String hashtag, String maxId) {
+    public CompletionStage<Result> authors(String hashtag, String maxId, String searchId) {
         String pointer = cleanPointer(maxId);
-        return withHashtag(hashtag, cleanTag -> cachedPosts(cleanTag, pointer)
-                .thenApply(posts -> ok(views.html.authorStats.render(
-                        AuthorStatsAnalyzer.analyze(cleanTag, pointer, posts)))));
+        String liveId = cleanPointer(searchId);
+        return withHashtag(hashtag, cleanTag -> {
+            if (!liveId.isEmpty()) {
+                return postCache.findLiveSearch(liveId, cleanTag)
+                        .map(posts -> authorPage(cleanTag, "", posts))
+                        .orElseGet(() -> CompletableFuture.completedFuture(notFound(errorPage(cleanTag,
+                                "This live search has expired. Please start a new search."))));
+            }
+            return cachedPosts(cleanTag, pointer).thenCompose(posts -> authorPage(cleanTag, pointer, posts));
+        });
+    }
+
+    /**
+     * Asks the author actor to analyse exactly the supplied search snapshot.
+     * @param hashtag the searched hashtag
+     * @param maxId the page pointer, empty for live searches
+     * @param posts the selected posts
+     * @return the rendered author page
+     * @author Thomas
+     */
+    private CompletionStage<Result> authorPage(String hashtag, String maxId, List<Post> posts) {
+        return AskPattern.<AuthorStatsActor.Command, AuthorStatsActor.AuthorStatsComputed>ask(
+                authorActor, replyTo -> new AuthorStatsActor.ComputeAuthorStats(hashtag, maxId, posts, replyTo),
+                ACTOR_ASK_TIMEOUT, scheduler)
+                .thenApply(reply -> ok(views.html.authorStats.render(reply.statistics())));
     }
 
     /**

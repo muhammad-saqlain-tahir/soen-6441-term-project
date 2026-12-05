@@ -47,7 +47,7 @@ public class PostCacheTest {
     }
 
     /**
-     * Gets a page and waits for it.
+     * Gets a page and waits for it
      *
      * @param maxId  the page pointer
      * @param loader the loader
@@ -110,7 +110,7 @@ public class PostCacheTest {
     }
 
     /**
-     * A failed page is not kept, so the next request retries it.
+     * A failed page is not kept, so the next request retries it
      *
      * @author Saqlain Tahir
      */
@@ -154,7 +154,7 @@ public class PostCacheTest {
     }
 
     /**
-     * A post never retrieved is not found.
+     * A post never retrieved is not found
      *
      * @author Saqlain Tahir
      */
@@ -177,5 +177,42 @@ public class PostCacheTest {
                 .toCompletableFuture().join();
         assertSame(page, again);
         assertEquals(1, calls.get());
+    }
+    /**
+     * Live searches keep separate immutable snapshots, updates and a strict expiry boundary.
+     *
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help extend and review the cache
+     * tests, with explanations of snapshot isolation, copying and expiry boundaries.</p>
+     * @author Thomas
+     */
+    @Test
+    public void liveSearchesAreIndependentAndExpire() {
+        java.util.ArrayList<Post> posts = new java.util.ArrayList<>(page);
+        cache.rememberLiveSearch("first", "Java", posts);
+        posts.clear();
+        cache.rememberLiveSearch("second", "java", List.of(page.get(0)));
+        assertEquals(page, cache.findLiveSearch("first", "java").orElseThrow());
+        assertEquals(List.of(page.get(0)), cache.findLiveSearch("second", "java").orElseThrow());
+        org.junit.Assert.assertThrows(UnsupportedOperationException.class,
+                () -> cache.findLiveSearch("first", "java").orElseThrow().clear());
+        assertEquals(Optional.empty(), cache.findLiveSearch("missing", "java"));
+        assertEquals(Optional.empty(), cache.findLiveSearch("first", "scala"));
+        clock.advance(Duration.ofMinutes(5));
+        assertEquals(Optional.empty(), cache.findLiveSearch("first", "java"));
+        cache.rememberLiveSearch("third", "java", List.of());
+        cache.rememberLiveSearch("third", "java", page);
+        assertEquals(page, cache.findLiveSearch("third", "java").orElseThrow());
+        assertEquals(Optional.empty(), cache.findLiveSearch("second", "java"));
+    }
+    /**
+     * Indexing ignores absent batches and invalid entries without losing valid posts.
+     * @author Thomas
+     */
+    @Test
+    public void indexesOnlyPostsWithIdentifiers() {
+        cache.indexPosts(null);
+        cache.indexPosts(java.util.Arrays.asList(null, post(null, "invalid"), page.get(0)));
+        assertEquals(Optional.of(page.get(0)), cache.findById("1"));
+        assertEquals(Optional.empty(), cache.findById("missing"));
     }
 }
