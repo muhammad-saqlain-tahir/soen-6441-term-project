@@ -115,6 +115,22 @@ public class PostCache implements PostRepository {
     }
 
     /**
+     * Indexes a list of posts by their identifier so they can be opened on the post details page
+     * (used by live WebSocket updates).
+     *
+     * @param posts the posts to index, may be {@code null}
+     * @author Evan
+     */
+    public void indexPosts(List<Post> posts) {
+        if (posts == null) {
+            return;
+        }
+        posts.stream()
+                .filter(post -> post != null && post.getId() != null)
+                .forEach(post -> postsById.put(post.getId(), post));
+    }
+
+    /**
      * Finds a post that was retrieved by an earlier search, without calling Mastodon.
      *
      * @param id the Mastodon identifier of the post

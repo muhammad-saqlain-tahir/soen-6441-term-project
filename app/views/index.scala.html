@@ -1,12 +1,10 @@
-
 @*
- * Renders the hashtag search interface, displaying search results,
- * pointer controls and error messages.
- * GenAI disclosure: this method was generated with the help of GenAI (Gemini).
- * Prompt: Create a template taking `hashtag`, `posts`, `nextMaxId` and `errorMessage` to render a search form, post results, error banners and a "Load More" pointer link in order to load more.
+ * Renders the hashtag search interface, displaying live WebSocket search results,
+ * aggregate statistics, readability overview, search history, and error messages.
  *
  * @param hashtag      Hashtag entered by the user.
  * @param posts        The list of parsed Post objects retrieved from Mastodon.
+ * @param statistics   Aggregate statistics for the retrieved posts.
  * @param nextMaxId    The pointer used to fetch the next page of older posts.
  * @param errorMessage An error message to display whether the API or service request fails.
  * @param currentMaxId The pointer of the page currently shown ("" for the first page), so the word
@@ -18,106 +16,100 @@
 
 @main(if(hashtag != null && !hashtag.isEmpty()) "#" + hashtag else "Search") {
   @defining(hashtag != null && !hashtag.isEmpty()) { searched =>
-  <section class="search-hero@if(searched) { compact}">
+  <section id="search-hero" class="search-hero@if(searched) { compact}">
     @if(!searched) {
-      <h1 class="search-title">Explore a Mastodon hashtag</h1>
-      <p class="search-subtitle">Retrieve the latest public posts and analyse their sentiment, words, authors and readability.</p>
+      <h1 id="search-title" class="search-title">Explore a Mastodon hashtag</h1>
+      <p id="search-subtitle" class="search-subtitle">Retrieve the latest public posts and analyse their sentiment, words, authors and readability in real time.</p>
     }
 
-    <form class="search-bar" action="/search" method="GET" role="search">
+    <form id="search-form" class="search-bar" action="/search" method="GET" role="search" data-ws-path="/ws">
       <label class="visually-hidden" for="hashtag">Hashtag</label>
       <span class="search-prefix" aria-hidden="true">#</span>
       <input type="text" id="hashtag" name="hashtag" value="@hashtag" placeholder="java" autocomplete="off" spellcheck="false" required maxlength="100" />
       <button type="submit">Search</button>
     </form>
     @if(!searched) {
-      <p class="search-hint">Enter a hashtag without the <code>#</code>, for example <code>java</code> or <code>opensource</code>.</p>
+      <p id="search-hint" class="search-hint">Enter a hashtag without the <code>#</code>, for example <code>java</code> or <code>opensource</code>.</p>
     }
+
+    <div class="live-meta">
+      <span id="live-status" class="live-pill live-connecting" aria-live="polite">Connecting…</span>
+      <div id="search-history" class="history-bar" hidden></div>
+    </div>
   </section>
   }
 
-  @if(errorMessage != null && !errorMessage.isEmpty()) {
-    <div style="color: #b00020; background: #fdecea; padding: 12px; border: 1px solid #f5c6cb; margin-bottom: 20px;">
-      <p style="margin: 0;"><strong>@errorMessage</strong></p>
-    </div>
-  }
-   <!-- Statistical Analysis Section -->
-  @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
+  <div id="error-banner" class="error-banner" @if(errorMessage == null || errorMessage.isEmpty()) {hidden}>
+    <p style="margin: 0;"><strong>@errorMessage</strong></p>
+  </div>
+
+  <!-- Statistical & Readability Analysis Section -->
+  @defining(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) { showResults =>
     @defining(new services.analysis.ReadabilityAnalyzer().analyzePosts(posts)) { overviewReadability =>
-    <div style="background: #f4f6f8; border: 1px solid #ccc; padding: 12px 16px; margin-bottom: 20px;">
-      <h2 style="margin-top: 0;">Statistical Analysis for #@hashtag</h2>
+    <div id="stats-banner" class="stats-banner" @if(!showResults) {hidden}>
+      <h2 style="margin-top: 0;">Statistical Analysis for #<span id="stats-hashtag">@hashtag</span></h2>
       <ul style="margin-bottom: 0;">
-        <li><strong>Total number of posts retrieved:</strong> @statistics.getTotalPosts()</li>
-        <li><strong>Number of positive posts:</strong> @statistics.getPositivePosts()</li>
-        <li><strong>Number of negative posts:</strong> @statistics.getNegativePosts()</li>
-        <li><strong>Number of neutral posts:</strong> @statistics.getNeutralPosts()</li>
-        <li><strong>Number of unique authors:</strong> @statistics.getNumberUniqueAuthors()</li>
-        <li><strong>Number of distinct languages:</strong> @statistics.getNumberDistinctLanguages()</li>
-        <li><strong>Overview Flesch Reading Ease:</strong> @String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(overviewReadability.getFleschReadingEase())) (@overviewReadability.getReadingEaseLevel())</li>
-        <li><strong>Overview Flesch-Kincaid Grade Level:</strong> @String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(overviewReadability.getFleschKincaidGrade()))</li>
+        <li><strong>Total number of posts retrieved:</strong> <span id="stat-total">@statistics.getTotalPosts()</span></li>
+        <li><strong>Number of positive posts:</strong> <span id="stat-positive">@statistics.getPositivePosts()</span></li>
+        <li><strong>Number of negative posts:</strong> <span id="stat-negative">@statistics.getNegativePosts()</span></li>
+        <li><strong>Number of neutral posts:</strong> <span id="stat-neutral">@statistics.getNeutralPosts()</span></li>
+        <li><strong>Number of unique authors:</strong> <span id="stat-authors">@statistics.getNumberUniqueAuthors()</span></li>
+        <li><strong>Number of distinct languages:</strong> <span id="stat-languages">@statistics.getNumberDistinctLanguages()</span></li>
+        <li><strong>Overview Flesch Reading Ease:</strong> <span id="stat-reading-ease">@String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(overviewReadability.getFleschReadingEase())) (@overviewReadability.getReadingEaseLevel())</span></li>
+        <li><strong>Overview Flesch-Kincaid Grade Level:</strong> <span id="stat-grade-level">@String.format(java.util.Locale.ROOT, "%.1f", Double.valueOf(overviewReadability.getFleschKincaidGrade()))</span></li>
       </ul>
     </div>
     }
-  }
 
-  @if(hashtag != null && !hashtag.isEmpty() && (errorMessage == null || errorMessage.isEmpty())) {
-    @if(!posts.isEmpty()) {
-      @* GenAI disclosure: I used ChatGPT to add this link while keeping the page pointer.
-         Prompt summary: Add an author analysis link beside Word Stats and pass hashtag and maxId.
-      *@
-      <p>
-        <a href="@routes.HomeController.words(hashtag, currentMaxId)">
-          Word stats
-        </a>
-        ·
-        <a href="@routes.HomeController.authors(hashtag, currentMaxId)" title="Author analysis">
-          Author analysis
-        </a>
-      </p>
-    }
+    <p id="analysis-links" @if(!showResults || posts.isEmpty()) {hidden}>
+      <a href="@routes.HomeController.words(hashtag, currentMaxId)">
+        Word stats
+      </a>
+      ·
+      <a href="@routes.HomeController.authors(hashtag, currentMaxId)" title="Author analysis">
+        Author analysis
+      </a>
+    </p>
 
-    @if(posts.isEmpty()) {
-      <p>No posts returned for #@hashtag.</p>
-    } else {
-      @for(post <- posts) {
-        <div style="border: 1px solid #ccc; padding: 10px; margin-bottom: 10px;">
-          <p>
-            <strong>Author:</strong> @post.getAuthor() |
-            <strong>Published:</strong> @post.getFormattedCreatedAt() |
-            <strong>Language:</strong> @(if(post.getLanguage() != null) post.getLanguage() else "N/A") |
-            <strong>Visibility:</strong> @post.getVisibility()
-          </p>
+    <div id="posts-container">
+      @if(showResults) {
+        @if(posts.isEmpty()) {
+          <p class="empty-results">No posts returned for #@hashtag.</p>
+        } else {
+          @for(post <- posts) {
+            <article class="post-card" data-post-id="@post.getId()">
+              <p>
+                <strong>Author:</strong> @post.getAuthor() |
+                <strong>Published:</strong> @post.getFormattedCreatedAt() |
+                <strong>Language:</strong> @(if(post.getLanguage() != null) post.getLanguage() else "N/A") |
+                <strong>Visibility:</strong> @post.getVisibility()
+              </p>
 
-            <p>@post.getContent()</p>
+              <p>@post.getContent()</p>
 
-            @defining(post.getSentiment()) { sentiment =>
-            <p>
+              @defining(post.getSentiment()) { sentiment =>
+              <p>
                 <strong>Sentiment:</strong>
+                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.HAPPY) { :-) }
+                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.SAD) { :-( }
+                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.NEUTRAL) { :-| }
+              </p>
+              }
 
-                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.HAPPY) {
-                :-) }
-
-                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.SAD) {
-                :-( }
-
-                @if(sentiment == services.analysis.SentimentAnalyzer.Sentiment.NEUTRAL) {
-                :-| }
-            </p>
-            }
-
-          <p>
-            <a href="@routes.HomeController.postDetails(post.getId())">Post details &amp; readability</a>
-            @if(post.getUrl() != null) {
-              | <a href="@post.getUrl()" target="_blank" rel="noopener noreferrer">Link to original Mastodon post</a>
-            }
-          </p>
-        </div>
+              <p>
+                <a href="@routes.HomeController.postDetails(post.getId())">Post details &amp; readability</a>
+                @if(post.getUrl() != null) {
+                  | <a href="@post.getUrl()" target="_blank" rel="noopener noreferrer">Link to original Mastodon post</a>
+                }
+              </p>
+            </article>
+          }
+        }
       }
+    </div>
 
-    }
-
-    @if(navigation.hasPrevious() || navigation.hasNext()) {
-      <nav class="pager" aria-label="Pages of results">
+    @if(showResults && (navigation.hasPrevious() || navigation.hasNext())) {
+      <nav id="pager-nav" class="pager" aria-label="Pages of results">
         @if(navigation.hasPrevious()) {
           <a class="pager-button" rel="prev" href="@routes.HomeController.search(hashtag, navigation.previousMaxId(), navigation.previousTrail())">&larr; Previous</a>
         } else {
