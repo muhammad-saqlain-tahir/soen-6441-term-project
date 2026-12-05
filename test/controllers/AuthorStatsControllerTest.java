@@ -27,15 +27,17 @@ import play.test.WithApplication;
 /**
  * Tests the author analysis page and its use of cached search pages.
  *
- * <p><strong>GenAI disclosure:</strong> I used ChatGPT to diagnose assertions against the generated author page.</p>
- * <p><strong>Prompt summary:</strong> Help me diagnose why the author page tests fail when the generated HTML puts the post count and label in separate elements, then adjust the tests and check cache reuse with maxId.</p>
+ * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help extend and review the existing
+ * author page tests and explain assertions against rendered HTML.</p>
+ * <p><strong>Prompt summary:</strong> Help identify missing cases and check cached HTTP pages,
+ * updated live snapshots and failures without extra Mastodon requests.</p>
  *
  * @author Thomas
  */
 public class AuthorStatsControllerTest extends WithApplication {
 
     /**
-     * Returns fixed pages and records calls for the controller test.
+     * Returns fixed pages and records calls for the controller test
      *
      * @author Thomas
      */
@@ -46,7 +48,7 @@ public class AuthorStatsControllerTest extends WithApplication {
         private boolean failing;
 
         /**
-         * Records each page request and returns the configured result.
+         * Records each page request and returns the configured result
          *
          * @param hashtag the hashtag
          * @param pointer the page pointer
@@ -141,5 +143,33 @@ public class AuthorStatsControllerTest extends WithApplication {
         assertEquals(SERVICE_UNAVAILABLE, result.status());
         assertTrue(contentAsString(result).contains(
                 "Unable to retrieve posts from Mastodon. Please try again later."));
+    }
+    /**
+     * A live author page uses its connection's latest snapshot without any extra API call.
+     * @author Thomas
+     */
+    @Test
+    public void liveAuthorPageUsesUpdatedSnapshot() {
+        services.PostCache cache = app.injector().instanceOf(services.PostCache.class);
+        cache.rememberLiveSearch("first", "java", List.of(post("1", "one")));
+        cache.rememberLiveSearch("second", "java", List.of(post("2", "other"), post("3", "other")));
+        String first = contentAsString(get("/authors?hashtag=java&searchId=first"));
+        assertTrue(first.contains("<span class=\"card-value\">1</span>"));
+        cache.rememberLiveSearch("first", "java", List.of(post("4", "new"), post("1", "one")));
+        String updated = contentAsString(get("/authors?hashtag=java&searchId=first"));
+        assertTrue(updated.contains("<span class=\"card-value\">2</span>"));
+        assertEquals(List.of(), mastodon.calls);
+    }
+
+    /**
+     * Missing or mismatched live snapshots return 404 rather than another user's HTTP page.
+     * @author Thomas
+     */
+    @Test
+    public void missingLiveSearchDoesNotFallBackToMastodon() {
+        app.injector().instanceOf(services.PostCache.class).rememberLiveSearch("first", "scala", List.of());
+        assertEquals(404, get("/authors?hashtag=java&searchId=first").status());
+        assertEquals(404, get("/authors?hashtag=java&searchId=missing").status());
+        assertEquals(List.of(), mastodon.calls);
     }
 }

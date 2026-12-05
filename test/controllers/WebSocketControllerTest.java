@@ -49,6 +49,8 @@ import support.FakeMastodonClient;
  */
 public class WebSocketControllerTest extends WithServer {
 
+    private final FakeMastodonClient mastodon = new FakeMastodonClient();
+
     /** Maximum time to wait for a connection attempt in seconds. */
     private static final long TIMEOUT_SECONDS = 5;
 
@@ -68,7 +70,7 @@ public class WebSocketControllerTest extends WithServer {
         System.out.println("WSTEST: Building test application");
 
         return new GuiceApplicationBuilder()
-                .overrides(bind(MastodonClient.class).toInstance(new FakeMastodonClient()))
+                .overrides(bind(MastodonClient.class).toInstance(mastodon))
                 .build();
     }
 
@@ -179,5 +181,67 @@ public class WebSocketControllerTest extends WithServer {
     @Test
     public void rejectsMissingOrigin() throws Exception {
         assertRejected(null);
+    }
+    /**
+     * Starts the real Play WebSocket route with an injected fake, pushes an update and opens
+     * the author page for exactly the displayed corpus, even after closing the connection.
+     *
+     * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help extend and review this
+     * integration test, with explanations of WebSocket frames and asynchronous assertions.</p>
+     * @throws Exception if the local connection or a frame times out
+     * @author Thomas
+     */
+    @Test
+    public void liveSearchAndAuthorPageWorkTogether() throws Exception {
+        mastodon.posts = java.util.List.of(support.Fixtures.post("10", "first"));
+        java.util.concurrent.BlockingQueue<String> frames = new java.util.concurrent.LinkedBlockingQueue<>();
+        WebSocket.Listener listener = new WebSocket.Listener() {
+            private final StringBuilder text = new StringBuilder();
+
+            /**
+             * Collects complete JSON frames and requests the next part without blocking.
+             * @param socket the local connection
+             * @param data the text fragment
+             * @param last whether this frame is complete
+             * @return no asynchronous work
+             * @author Thomas
+             */
+            @Override
+            public java.util.concurrent.CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+                text.append(data);
+                if (last) {
+                    frames.add(text.toString());
+                    text.setLength(0);
+                }
+                socket.request(1);
+                return null;
+            }
+        };
+        WebSocket socket = client.newWebSocketBuilder().header("Origin", "http://localhost:" + port)
+                .buildAsync(URI.create("ws://localhost:" + port + "/ws"), listener).get(5, TimeUnit.SECONDS);
+        try {
+            socket.sendText("{\"type\":\"search\",\"hashtag\":\"java\",\"requestId\":\"browser-1\"}", true).get(5, TimeUnit.SECONDS);
+            com.fasterxml.jackson.databind.JsonNode initial = play.libs.Json.parse(frames.poll(5, TimeUnit.SECONDS));
+            assertEquals("initial", initial.path("type").asText());
+            assertEquals("browser-1", initial.path("requestId").asText());
+            assertEquals(1, initial.path("authors").get(0).path("count").asInt());
+            mastodon.posts = java.util.List.of(support.Fixtures.post("11", "second"), support.Fixtures.post("10", "first"));
+            com.fasterxml.jackson.databind.JsonNode update = play.libs.Json.parse(frames.poll(15, TimeUnit.SECONDS));
+            assertEquals("append", update.path("type").asText());
+            assertEquals("browser-1", update.path("requestId").asText());
+            assertEquals(2, update.path("authors").get(0).path("count").asInt());
+            assertEquals(initial.path("searchId"), update.path("searchId"));
+            socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
+            play.mvc.Result authors = play.test.Helpers.route(app,
+                    new play.mvc.Http.RequestBuilder().method("GET")
+                            .uri("/authors?hashtag=java&searchId=" + update.path("searchId").asText()));
+            assertEquals(200, authors.status());
+            assertTrue(play.test.Helpers.contentAsString(authors).contains("<span class=\"card-value\">2</span>"));
+            assertTrue(mastodon.calls.contains("latest|java|10|"));
+            assertTrue(mastodon.calls.contains("latest|java|40|10"));
+            assertFalse(mastodon.calls.stream().anyMatch(call -> call.startsWith("posts|")));
+        } finally {
+            socket.abort();
+        }
     }
 }
