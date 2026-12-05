@@ -1,4 +1,4 @@
-# MAWA — Short Design Document (Delivery 1)
+# MAWA — Short Design Document (Deliveries 1 & 2)
 
 ## 1. Domain Model
 
@@ -89,4 +89,19 @@ Because `Post` and all analyzer classes are stateless, immutable, and decoupled 
 1. A Pekko actor (or stream source) can subscribe to the Mastodon streaming endpoint and parse incoming events through the existing `PostParser`.
 2. Worker actors can invoke `ReadabilityAnalyzer`, `SentimentAnalyzer`, `StatisticalAnalyzer`, `WordStatsAnalyzer`, and `AuthorStatsAnalyzer` on each new `Post` or sliding window of posts.
 3. `PostCache` (implementing `PostRepository`) can be updated by the streaming actor so that clicking a streamed post still opens `/post/:id` seamlessly.
+
+---
+
+## 6. Delivery 2 — Actor Architecture (as implemented)
+
+Mastodon's Streaming API is out of scope for Delivery 2, so new posts are obtained by **polling the REST API from an actor** and pushed to the browser over a **Play WebSocket**; the browser never polls.
+
+1. **`HomeController.ws()`** accepts a JSON WebSocket only when the `Origin` header matches the server (403 otherwise, preventing cross-site WebSocket hijacking), and connects it to a new **`UserActor`** through `ActorFlow`.
+2. **`UserActor`** (one per connection) stores the user's state: search history, active search, posts shown and seen post ids. A `{type:"search"}` message validates the hashtag (`Hashtag.parse`), resets the state and starts a Pekko timer (every 10 s). Only one fetch runs at a time, and results of a search the user has since replaced are ignored (search generation and browser request ids).
+3. Posts are requested from the **`SupervisorActor`** (`FetchLatest`). Its child **`MastodonFetchActor`** calls `MastodonClient.fetchLatest`: the 10 latest posts first, then the posts right after the newest post shown (`min_id`). A full page of 40 triggers an immediate follow-up fetch, so a long outage never leaves a gap. Duplicates are filtered by post id, and new posts are shown newest first by id.
+4. **Supervision:** when the fetcher's call fails with a `MastodonException`, it replies `FetchFailed` (user message) and rethrows; the supervisor's strategy restarts it, and the next poll works as soon as Mastodon recovers. Other failures stop the child, since they indicate a bug.
+5. For every batch, `UserActor` asks the **five analysis actors in parallel** (`AskPattern`, never blocking): `SentimentActor` for each new post, and `StatisticalAnalyzerActor`, `WordStatsActor`, `AuthorStatsActor` and `ReadabilityActor` over all posts shown. Each actor is stateless and delegates to its Delivery 1 class, so the Delivery 1 logic and tests are reused unchanged.
+6. The results are pushed as JSON frames defined by **`WebSocketProtocol`**: `initial` (10 posts), `append` (new posts), `error` (user-facing message) and `recovered` (Mastodon reachable again with nothing new to show).
+7. **Analysis pages:** `UserActor` stores a snapshot of the posts shown in `PostCache` under a random `searchId`. `/words?searchId=…` and `/authors?searchId=…` render exactly that snapshot through `WordStatsActor` and `AuthorStatsActor`, without calling Mastodon; an expired snapshot gives 404.
+8. **`MastodonClient`** is the interface between the actors and Mastodon; Guice binds it to `MastodonService` by default and tests bind a fake, which keeps the REST client replaceable.
 

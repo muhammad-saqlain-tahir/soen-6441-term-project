@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
+import java.util.Map;
 import models.Post;
 import models.ReadabilityScore;
 import play.libs.Json;
@@ -39,6 +40,12 @@ public final class WebSocketProtocol {
     /** Server message type carrying newly arrived deduplicated posts for the active search. */
     public static final String TYPE_APPEND = "append";
 
+    /**
+     * Server message type telling the browser that Mastodon can be reached again after a failure,
+     * so it can clear the error even when no new post arrived.
+     */
+    public static final String TYPE_RECOVERED = "recovered";
+
     /** Server message type carrying a user-facing error message. */
     public static final String TYPE_ERROR = "error";
 
@@ -52,6 +59,7 @@ public final class WebSocketProtocol {
      * @param type        {@link #TYPE_INITIAL} or {@link #TYPE_APPEND}
      * @param hashtag     the active normalised hashtag
      * @param posts       the posts to send in this frame (initial 10 or newly arrived delta)
+     * @param sentiments  the sentiment of each post, by post id, computed by {@link SentimentActor}
      * @param stats       statistics computed over all displayed posts for the active search
      * @param readability corpus readability computed by {@link ReadabilityActor}
      * @param history     the user's search history (most recent first)
@@ -62,6 +70,7 @@ public final class WebSocketProtocol {
             String type,
             String hashtag,
             List<Post> posts,
+            Map<String, SentimentAnalyzer.Sentiment> sentiments,
             StatisticalAnalyzer stats,
             ReadabilityScore readability,
             List<String> history) {
@@ -72,7 +81,7 @@ public final class WebSocketProtocol {
         ArrayNode postsArray = root.putArray("posts");
         if (posts != null) {
             for (Post post : posts) {
-                postsArray.add(toPostJson(post));
+                postsArray.add(toPostJson(post, sentiments.get(post.getId())));
             }
         }
 
@@ -95,6 +104,23 @@ public final class WebSocketProtocol {
                 historyArray.add(tag);
             }
         }
+        return root;
+    }
+
+    /**
+     * Builds the message sent on the first successful fetch after a failure.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude), prompt "leave step 9", then reviewed by the
+     * author.</p>
+     *
+     * @param hashtag the active hashtag, may be {@code null}
+     * @return the serialised JSON object
+     * @author Saqlain Tahir
+     */
+    public static ObjectNode recoveredMessage(String hashtag) {
+        ObjectNode root = Json.newObject();
+        root.put("type", TYPE_RECOVERED);
+        root.put("hashtag", hashtag == null ? "" : hashtag);
         return root;
     }
 
@@ -146,10 +172,11 @@ public final class WebSocketProtocol {
      * Serialises a single {@link Post} into the JSON representation expected by the frontend.
      *
      * @param post the post to serialise
+     * @param sentiment the post\'s sentiment from {@link SentimentActor}, or {@code null} if unknown
      * @return the JSON node
      * @author Evan
      */
-    private static ObjectNode toPostJson(Post post) {
+    private static ObjectNode toPostJson(Post post, SentimentAnalyzer.Sentiment sentiment) {
         ObjectNode node = Json.newObject();
         node.put("id", post.getId());
         node.put("author", post.getAuthor());
@@ -157,7 +184,7 @@ public final class WebSocketProtocol {
         node.put("language", post.getLanguage() != null ? post.getLanguage() : "N/A");
         node.put("visibility", post.getVisibility());
         node.put("content", post.getContent());
-        node.put("sentiment", formatSentiment(post.getSentiment()));
+        node.put("sentiment", formatSentiment(sentiment));
         if (post.getUrl() != null) {
             node.put("url", post.getUrl());
         } else {

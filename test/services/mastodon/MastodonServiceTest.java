@@ -409,7 +409,7 @@ public class MastodonServiceTest {
     }
 
     /**
-     * Polling sends the newest post already seen as {@code since_id}, trimmed.
+     * Polling sends the newest post already seen as {@code min_id}, trimmed.
      *
      * <p>GenAI disclosure: generated with GenAI (Claude) from the Delivery 2 task "MastodonService
      * update (limit=10 / polling support)", then reviewed by the author.</p>
@@ -419,7 +419,7 @@ public class MastodonServiceTest {
     @Test
     public void pollingSendsSinceId() {
         service("token").fetchLatest("java", 40, " 117 ").toCompletableFuture().join();
-        assertEquals("limit=40&since_id=117", lastQuery);
+        assertEquals("limit=40&min_id=117", lastQuery);
     }
 
     /**

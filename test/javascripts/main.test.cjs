@@ -95,7 +95,8 @@ test('searching the same hashtag twice still ignores the first request', () => {
   const old = socket.sent[0].requestId; f.submit('java');
   assert.notEqual(old, socket.sent[1].requestId);
   socket.message(frame(old, 'java', 'old'));
-  assert.equal(f.nodes['posts-container'].children.length, 0);
+  // Only the "Searching #java…" placeholder may be shown: no post card from the old request.
+  assert.equal(f.nodes['posts-container'].children.filter(el => el['data-post-id']).length, 0);
   socket.message(frame(socket.sent[1].requestId, 'java', 'current'));
   assert.match(f.nodes['author-link'].href, /searchId=current$/);
 });

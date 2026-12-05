@@ -6,6 +6,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.Objects;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Comparator;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
@@ -22,11 +27,24 @@ import org.apache.pekko.actor.typed.Scheduler;
 import org.apache.pekko.actor.typed.javadsl.Adapter;
 import org.apache.pekko.actor.typed.javadsl.AskPattern;
 import services.PostCache;
+import services.mastodon.MastodonClient;
+import services.analysis.SentimentAnalyzer;
+import models.WordStatistics;
 import services.analysis.StatisticalAnalyzer;
 
 /**
- * Keeps one user's search, history and seen post identifiers for a WebSocket connection.
- * Fetches through the supervisor and pushes results after the analysis actors reply.
+ * The UserActor: one instance per WebSocket connection, keeping that user's search, history and
+ * seen post identifiers. Fetches through the supervisor and pushes results after the analysis
+ * actors reply.
+ *
+ * <p>Every batch is analysed by the five analysis actors in parallel: {@link ReadabilityActor} and
+ * {@link AuthorStatsActor} (shared with the controller), and {@link WordStatsActor},
+ * {@link StatisticalAnalyzerActor} and {@link SentimentActor} (children of this actor, one sentiment
+ * request per new post). Polls ask for the posts right after the newest one shown; a full page
+ * triggers an immediate follow-up so nothing is skipped after an outage, and when the first success after
+ * a failure brings no new post, a {@code recovered} frame tells the browser to clear its error. (Analysis actors, catch-up and recovery added with
+ * GenAI (Claude), prompt "leave step 9", reviewed by Saqlain Tahir.) It is a classic actor because
+ * Play's {@code ActorFlow} connects WebSockets to classic actors; every actor it talks to is typed.</p>
  *
  * <p><strong>GenAI disclosure:</strong> I used ChatGPT to help adapt the existing WebSocket
  * bridge, review the supervisor and author integration, and develop tests.</p>
@@ -37,11 +55,16 @@ import services.analysis.StatisticalAnalyzer;
  *
  * @author Evan
  * @author Thomas
+ * @author Saqlain Tahir
  */
-public class WebSocketBridgeActor extends AbstractActor {
+public class UserActor extends AbstractActor {
     static final int INITIAL_BATCH_SIZE = 10;
     static final Duration DEFAULT_POLL_INTERVAL = Duration.ofSeconds(10);
     private static final Duration ASK_TIMEOUT = Duration.ofSeconds(15);
+
+    /** Newest post first, by Mastodon id (ids are numbers that grow over time). */
+    private static final Comparator<String> NEWEST_ID_FIRST =
+            Comparator.comparingInt(String::length).thenComparing(Comparator.<String>naturalOrder()).reversed();
 
     /**
      * Requests another poll, only for the search that scheduled it.
@@ -68,10 +91,15 @@ public class WebSocketBridgeActor extends AbstractActor {
      * @param allPosts all displayed posts after this batch
      * @param readability the corpus readability
      * @param authors the author ranking
+     * @param words the word statistics of all displayed posts, from {@link WordStatsActor}
+     * @param statistics the sentiment counts, authors and languages, from {@link StatisticalAnalyzerActor}
+     * @param sentiments the sentiment of each new post by id, from {@link SentimentActor}
      * @author Thomas
+     * @author Saqlain Tahir
      */
     record AnalysisReady(long generation, List<Post> posts, List<Post> allPosts,
-                         ReadabilityScore readability, AuthorStatistics authors) {
+                         ReadabilityScore readability, AuthorStatistics authors, WordStatistics words,
+                         StatisticalAnalyzer statistics, Map<String, SentimentAnalyzer.Sentiment> sentiments) {
     }
 
     /**
@@ -86,6 +114,9 @@ public class WebSocketBridgeActor extends AbstractActor {
     private final org.apache.pekko.actor.typed.ActorRef<SupervisorActor.Command> supervisor;
     private final org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor;
     private final org.apache.pekko.actor.typed.ActorRef<AuthorStatsActor.Command> authorActor;
+    private final org.apache.pekko.actor.typed.ActorRef<WordStatsActor.Command> wordsActor;
+    private final org.apache.pekko.actor.typed.ActorRef<StatisticalAnalyzerActor.Command> statisticsActor;
+    private final org.apache.pekko.actor.typed.ActorRef<SentimentActor.Command> sentimentActor;
     private final PostCache postCache;
     private final Duration pollInterval;
     private final List<String> searchHistory = new ArrayList<>();
@@ -98,6 +129,10 @@ public class WebSocketBridgeActor extends AbstractActor {
     private boolean inFlight;
     private boolean initial = true;
     private Cancellable pollSchedule;
+    /** Whether the last fetch of the active search failed, so the next success pushes "recovered". */
+    private boolean failing;
+    /** Whether the last poll returned a full page, so the next one runs at once to catch up. */
+    private boolean catchUp;
 
     /**
      * Creates one bridge with a configurable server polling interval.
@@ -116,8 +151,8 @@ public class WebSocketBridgeActor extends AbstractActor {
             org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor,
             org.apache.pekko.actor.typed.ActorRef<AuthorStatsActor.Command> authorActor,
             Duration pollInterval) {
-        return Props.create(WebSocketBridgeActor.class,
-                () -> new WebSocketBridgeActor(out, supervisor, postCache, readabilityActor, authorActor, pollInterval));
+        return Props.create(UserActor.class,
+                () -> new UserActor(out, supervisor, postCache, readabilityActor, authorActor, pollInterval));
     }
 
     /**
@@ -130,7 +165,7 @@ public class WebSocketBridgeActor extends AbstractActor {
      * @param pollInterval the polling interval
      * @author Thomas
      */
-    private WebSocketBridgeActor(ActorRef out,
+    private UserActor(ActorRef out,
             org.apache.pekko.actor.typed.ActorRef<SupervisorActor.Command> supervisor,
             PostCache postCache,
             org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readabilityActor,
@@ -142,6 +177,9 @@ public class WebSocketBridgeActor extends AbstractActor {
         this.readabilityActor = readabilityActor;
         this.authorActor = authorActor;
         this.pollInterval = pollInterval;
+        this.wordsActor = Adapter.spawn(getContext(), WordStatsActor.create(), "word-stats");
+        this.statisticsActor = Adapter.spawn(getContext(), StatisticalAnalyzerActor.create(), "statistics");
+        this.sentimentActor = Adapter.spawn(getContext(), SentimentActor.create(), "sentiment");
     }
 
     /**
@@ -198,6 +236,8 @@ public class WebSocketBridgeActor extends AbstractActor {
         displayedPosts.clear();
         initial = true;
         inFlight = false;
+        failing = false;
+        catchUp = false;
         searchHistory.removeIf(existing -> existing.equalsIgnoreCase(hashtag));
         searchHistory.add(0, hashtag);
         onPollTick(new PollTick(searchGeneration));
@@ -216,7 +256,7 @@ public class WebSocketBridgeActor extends AbstractActor {
             return;
         }
         inFlight = true;
-        String sinceId = displayedPosts.isEmpty() ? "" : displayedPosts.get(0).getId();
+        String sinceId = displayedPosts.stream().map(Post::getId).min(NEWEST_ID_FIRST).orElse("");
         ActorRef self = getSelf();
         AskPattern.<SupervisorActor.Command, MastodonFetchActor.Response>ask(supervisor,
                 replyTo -> new SupervisorActor.FetchLatest(activeHashtag, sinceId, replyTo),
@@ -242,7 +282,10 @@ public class WebSocketBridgeActor extends AbstractActor {
             fail(completed.generation(), failed.userMessage());
             return;
         }
+        boolean recovered = failing;
+        failing = false;
         List<Post> incoming = ((MastodonFetchActor.PostsFetched) completed.response()).posts();
+        catchUp = !initial && incoming.size() >= MastodonClient.MAX_LIMIT;
         Set<String> batchIds = new HashSet<>(seenPostIds);
         List<Post> toSend = new ArrayList<>();
         for (Post post : incoming) {
@@ -250,10 +293,16 @@ public class WebSocketBridgeActor extends AbstractActor {
                 toSend.add(post);
             }
         }
+        toSend.sort(Comparator.comparing(Post::getId, NEWEST_ID_FIRST));
         if (initial && toSend.size() > INITIAL_BATCH_SIZE) {
             toSend = new ArrayList<>(toSend.subList(0, INITIAL_BATCH_SIZE));
         }
         if (!initial && toSend.isEmpty()) {
+            if (recovered) {
+                // Mastodon works again but nothing new arrived: no posts frame will clear the
+                // browser's error, so say so explicitly.
+                out.tell(WebSocketProtocol.recoveredMessage(activeHashtag).put("requestId", requestId), getSelf());
+            }
             postCache.rememberLiveSearch(searchId, activeHashtag, displayedPosts);
             inFlight = false;
             return;
@@ -267,9 +316,32 @@ public class WebSocketBridgeActor extends AbstractActor {
         CompletionStage<AuthorStatsActor.AuthorStatsComputed> authors = AskPattern.ask(authorActor,
                 replyTo -> new AuthorStatsActor.ComputeAuthorStats(hashtag, "", allPosts, replyTo),
                 ASK_TIMEOUT, scheduler());
+        CompletionStage<WordStatsActor.WordStatsComputed> words = AskPattern.ask(wordsActor,
+                replyTo -> new WordStatsActor.ComputeWordStats(hashtag, allPosts, replyTo),
+                ASK_TIMEOUT, scheduler());
+        CompletionStage<StatisticalAnalyzerActor.StatsComputed> statistics = AskPattern.ask(statisticsActor,
+                replyTo -> new StatisticalAnalyzerActor.ComputeStats(allPosts, replyTo),
+                ASK_TIMEOUT, scheduler());
+        // SentimentActor classifies one post per message: one request per new post, answers
+        // collected by post id without blocking.
+        CompletionStage<Map<String, SentimentAnalyzer.Sentiment>> sentiments =
+                CompletableFuture.completedFuture(new HashMap<>());
+        for (Post post : batch) {
+            CompletionStage<SentimentActor.SentimentComputed> sentiment = AskPattern.ask(sentimentActor,
+                    replyTo -> new SentimentActor.AnalyzePost(completed.generation(), post.getId(),
+                            Objects.toString(post.getContent(), ""), replyTo),
+                    ASK_TIMEOUT, scheduler());
+            sentiments = sentiments.thenCombine(sentiment, (byId, computed) -> {
+                byId.put(computed.postId, computed.sentimentResult);
+                return byId;
+            });
+        }
+        CompletionStage<Map<String, SentimentAnalyzer.Sentiment>> allSentiments = sentiments;
         ActorRef self = getSelf();
-        readability.thenCombine(authors, (score, ranking) -> new AnalysisReady(completed.generation(),
-                batch, allPosts, score.getScore(), ranking.statistics()))
+        readability.thenCompose(score -> authors.thenCompose(ranking -> words.thenCompose(wordStats ->
+                statistics.thenCompose(stats -> allSentiments.thenApply(bySentiment -> new AnalysisReady(
+                        completed.generation(), batch, allPosts, score.getScore(), ranking.statistics(),
+                        wordStats.statistics(), stats.statistics(), bySentiment))))))
                 .whenComplete((ready, error) -> self.tell(error == null ? ready
                         : new AnalysisFailed(completed.generation()), ActorRef.noSender()));
     }
@@ -290,14 +362,20 @@ public class WebSocketBridgeActor extends AbstractActor {
         postCache.rememberLiveSearch(searchId, activeHashtag, displayedPosts);
         ObjectNode message = WebSocketProtocol.postsMessage(
                 initial ? WebSocketProtocol.TYPE_INITIAL : WebSocketProtocol.TYPE_APPEND,
-                activeHashtag, ready.posts(), StatisticalAnalyzer.analyze(displayedPosts),
+                activeHashtag, ready.posts(), ready.sentiments(), ready.statistics(),
                 ready.readability(), searchHistory);
         message.put("searchId", searchId);
         message.put("requestId", requestId);
         message.set("authors", play.libs.Json.toJson(ready.authors().authors()));
+        message.set("words", play.libs.Json.toJson(ready.words().words()));
         out.tell(message, getSelf());
         initial = false;
         inFlight = false;
+        if (catchUp) {
+            // A full page means more posts were published since: fetch the next ones now.
+            catchUp = false;
+            onPollTick(new PollTick(searchGeneration));
+        }
     }
 
     /**
@@ -311,6 +389,7 @@ public class WebSocketBridgeActor extends AbstractActor {
             return;
         }
         inFlight = false;
+        failing = true;
         sendError(message, requestId);
     }
 

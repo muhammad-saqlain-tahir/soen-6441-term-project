@@ -140,8 +140,10 @@ public class MastodonService implements MastodonClient {
     /**
      * {@inheritDoc}
      *
-     * <p>Uses the {@code since_id} parameter of the tag timeline, so a poll returns only the posts
-     * published after the newest post already shown.
+     * <p>Uses the {@code min_id} parameter of the tag timeline, so a poll returns the posts published
+     * right after the newest post already shown. Unlike {@code since_id}, which returns the newest
+     * posts and can leave a gap after a long outage, repeated polls with {@code min_id} catch up on
+     * every missed post.
      *
      * @author Saqlain Tahir
      */
@@ -151,7 +153,7 @@ public class MastodonService implements MastodonClient {
         String cleanSinceId = sinceId == null ? "" : sinceId.trim();
         String query = "limit=" + clamped;
         if (!cleanSinceId.isEmpty()) {
-            query += "&since_id=" + URLEncoder.encode(cleanSinceId, StandardCharsets.UTF_8);
+            query += "&min_id=" + URLEncoder.encode(cleanSinceId, StandardCharsets.UTF_8);
         }
         return fetch(hashtag, query);
     }

@@ -32,8 +32,8 @@ public interface MastodonClient {
 
     /**
      * Fetches the newest posts for a hashtag, for the live search: without {@code sinceId} it
-     * returns the latest posts, and with it only the posts published after that post, which is
-     * how new posts are polled.
+     * returns the latest posts, and with it only the posts published right after that post (up to
+     * {@code limit} of them), which is how new posts are polled and how missed posts are caught up.
      *
      * @param hashtag the hashtag without {@code #}
      * @param limit   how many posts to return, clamped to between 1 and {@value #MAX_LIMIT}

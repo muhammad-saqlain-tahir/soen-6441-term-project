@@ -31,7 +31,7 @@ import support.FakeMastodonClient;
  * @author Evan
  * @author Thomas
  */
-public class WebSocketBridgeActorTest {
+public class UserActorTest {
     @ClassRule
     public static final TestKitJunitResource TEST_KIT = new TestKitJunitResource();
     private static final ActorSystem system = ActorSystem.create("bridge-test");
@@ -89,7 +89,7 @@ public class WebSocketBridgeActorTest {
          * @author Thomas
          */
         void poll(long generation) {
-            bridge.tell(new WebSocketBridgeActor.PollTick(generation), ActorRef.noSender());
+            bridge.tell(new UserActor.PollTick(generation), ActorRef.noSender());
         }
     }
 
@@ -111,7 +111,7 @@ public class WebSocketBridgeActorTest {
     private Session session(org.apache.pekko.actor.typed.ActorRef<ReadabilityActor.Command> readability) {
         TestProbe<SupervisorActor.Command> requests = TEST_KIT.createTestProbe();
         TestProbe<JsonNode> output = TEST_KIT.createTestProbe();
-        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(Adapter.toClassic(output.ref()),
+        ActorRef bridge = system.actorOf(UserActor.props(Adapter.toClassic(output.ref()),
                 requests.ref(), cache, readability, TEST_KIT.spawn(AuthorStatsActor.create()), Duration.ofDays(1)));
         bridges.add(bridge);
         return new Session(bridge, requests, output);
@@ -265,7 +265,7 @@ public class WebSocketBridgeActorTest {
         current.getReplyTo().tell(new ReadabilityActor.ReadabilityResult(new ReadabilityAnalyzer().analyzePosts(current.getPosts())));
         assertEquals("scala", session.output.receiveMessage().path("hashtag").asText());
         old.getReplyTo().tell(new ReadabilityActor.ReadabilityResult(new ReadabilityAnalyzer().analyzePosts(old.getPosts())));
-        session.bridge.tell(new WebSocketBridgeActor.AnalysisFailed(1), ActorRef.noSender());
+        session.bridge.tell(new UserActor.AnalysisFailed(1), ActorRef.noSender());
         session.output.expectNoMessage(Duration.ofMillis(150));
     }
 
@@ -303,7 +303,7 @@ public class WebSocketBridgeActorTest {
         FakeMastodonClient client = new FakeMastodonClient();
         client.failure = new MastodonException(MastodonException.Kind.UNAVAILABLE, "503");
         TestProbe<JsonNode> output = TEST_KIT.createTestProbe();
-        ActorRef bridge = system.actorOf(WebSocketBridgeActor.props(Adapter.toClassic(output.ref()),
+        ActorRef bridge = system.actorOf(UserActor.props(Adapter.toClassic(output.ref()),
                 TEST_KIT.spawn(SupervisorActor.create(client)), cache, TEST_KIT.spawn(ReadabilityActor.create()),
                 TEST_KIT.spawn(AuthorStatsActor.create()), Duration.ofMillis(100)));
         bridges.add(bridge);
@@ -385,5 +385,101 @@ public class WebSocketBridgeActorTest {
         session.poll(2);
         session.request().replyTo().tell(new MastodonFetchActor.FetchFailed("java", "Unavailable"));
         assertEquals("second", session.output.receiveMessage().path("requestId").asText());
+    }
+
+    /**
+     * Every frame carries what the analysis actors computed over the posts shown: the sentiment of
+     * each new post (SentimentActor), the statistics (StatisticalAnalyzerActor) and the word counts
+     * (WordStatsActor).
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "leave step 9", then
+     * reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void framesCarryResultsOfAllAnalysisActors() {
+        Session session = session();
+        session.search("java", "r1");
+        reply(session.request(), List.of(post("2", "I love this, it is great"), post("1", "terrible and sad")));
+
+        JsonNode initial = session.output().receiveMessage();
+        assertEquals("initial", initial.get("type").asText());
+        assertEquals(":-)", initial.get("posts").get(0).get("sentiment").asText());
+        assertEquals(":-(", initial.get("posts").get(1).get("sentiment").asText());
+        assertEquals(2, initial.get("stats").get("totalPosts").asInt());
+        assertEquals(1, initial.get("stats").get("positivePosts").asInt());
+        assertEquals(1, initial.get("stats").get("negativePosts").asInt());
+        assertEquals("and", initial.get("words").get(0).get("word").asText());
+        assertEquals(1, initial.get("words").get(0).get("count").asInt());
+    }
+
+    /**
+     * After a failure, a successful poll with no new post pushes "recovered" so the browser clears
+     * its error; it is sent once, and a poll bringing posts needs no such frame.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "leave step 9", then
+     * reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void emptyPollAfterFailureAnnouncesRecovery() {
+        Session session = session();
+        session.search("java", "r1");
+        reply(session.request(), List.of(post("5", "hello")));
+        assertEquals("initial", session.output().receiveMessage().get("type").asText());
+
+        session.poll(1);
+        SupervisorActor.FetchLatest failedPoll = session.request();
+        assertEquals("5", failedPoll.sinceId());
+        failedPoll.replyTo().tell(new MastodonFetchActor.FetchFailed("java", "Mastodon is down."));
+        assertEquals("error", session.output().receiveMessage().get("type").asText());
+
+        session.poll(1);
+        reply(session.request(), List.of());
+        JsonNode recovered = session.output().receiveMessage();
+        assertEquals("recovered", recovered.get("type").asText());
+        assertEquals("java", recovered.get("hashtag").asText());
+        assertEquals("r1", recovered.get("requestId").asText());
+
+        session.poll(1);
+        reply(session.request(), List.of());
+        session.output().expectNoMessage(Duration.ofMillis(200));
+    }
+
+    /**
+     * A poll returning a full page (40 posts) fetches the next posts at once instead of waiting for
+     * the timer, starting from the newest post by id, whatever order Mastodon returned them in.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "leave step 9", then
+     * reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void fullPageTriggersImmediateCatchUp() {
+        Session session = session();
+        session.search("java", "r1");
+        reply(session.request(), List.of(post("100", "old")));
+        session.output().receiveMessage();
+
+        session.poll(1);
+        SupervisorActor.FetchLatest poll = session.request();
+        assertEquals("100", poll.sinceId());
+        List<Post> missed = java.util.stream.IntStream.rangeClosed(101, 140)
+                .mapToObj(i -> post(Integer.toString(i), "missed " + i))
+                .collect(java.util.stream.Collectors.toList());
+        reply(poll, missed); // oldest first, as min_id returns them
+
+        JsonNode append = session.output().receiveMessage();
+        assertEquals(40, append.get("posts").size());
+        assertEquals("140", append.get("posts").get(0).get("id").asText());
+        assertEquals("101", append.get("posts").get(39).get("id").asText());
+
+        SupervisorActor.FetchLatest followUp = session.request(); // no timer tick was sent
+        assertEquals("140", followUp.sinceId());
+        reply(followUp, List.of());
+        session.output().expectNoMessage(Duration.ofMillis(200));
     }
 }

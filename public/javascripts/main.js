@@ -43,6 +43,7 @@
   const authorStatsLink = analysisLinks ? analysisLinks.querySelector('a[href^="/authors"]') : null;
   const postsContainer = document.getElementById("posts-container");
   const pagerNav = document.getElementById("pager-nav");
+  const offlineBanner = document.getElementById("offline-banner");
 
   // Older HTTP pages keep their pagination and author links instead of restarting live results.
   if (new URLSearchParams(window.location.search).get("maxId")) {
@@ -118,12 +119,46 @@
     }
     hideError();
 
+    // Clear the previous results right away, so it is clear the search is still running.
+    showPlaceholder("Searching #" + cleaned.replace(/^#+/, "") + "…");
+
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "search", hashtag: cleaned, requestId: activeRequestId }));
-      setStatus("connected", "Live · #" + cleaned.replace(/^#+/, ""));
+      setStatus("searching", "Searching #" + cleaned.replace(/^#+/, "") + "…");
     } else {
       pendingHashtag = cleaned;
       setStatus("connecting", "Connecting…");
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setOffline(true);
+    }
+  }
+
+  // Replaces the result list with a single status line (searching, waiting for Mastodon, ...).
+  function showPlaceholder(text) {
+    if (!postsContainer) return;
+    postsContainer.textContent = "";
+    const p = document.createElement("p");
+    p.className = "empty-results results-placeholder";
+    p.textContent = text;
+    postsContainer.appendChild(p);
+  }
+
+  // Updates the status line only while no post is shown yet.
+  function updatePlaceholder(text) {
+    const placeholder = postsContainer && postsContainer.querySelector
+      ? postsContainer.querySelector(".results-placeholder") : null;
+    if (placeholder) placeholder.textContent = text;
+  }
+
+  // Shows or hides the offline notice from the browser's own network status.
+  function setOffline(offline) {
+    if (!offlineBanner) return;
+    offlineBanner.hidden = !offline;
+    if (offline) {
+      setStatus("offline", "Offline");
+    } else if (socket && socket.readyState === WebSocket.OPEN) {
+      setStatus("connected", activeHashtag ? "Live · #" + activeHashtag : "Live connected");
     }
   }
 
@@ -160,7 +195,7 @@
     }
     const encoded = encodeURIComponent(hashtag);
     if (wordStatsLink) {
-      wordStatsLink.href = "/words?hashtag=" + encoded + "&maxId=";
+      wordStatsLink.href = "/words?hashtag=" + encoded + "&maxId=&searchId=" + encodeURIComponent(searchId || "");
     }
     if (authorStatsLink) {
       authorStatsLink.href = "/authors?hashtag=" + encoded + "&maxId=&searchId=" + encodeURIComponent(searchId || "");
@@ -327,6 +362,15 @@
       handleAppend(payload);
     } else if (payload.type === "error") {
       showError(payload.message || "Something went wrong.");
+      if (activeHashtag) {
+        setStatus("error", "Retrying · #" + activeHashtag);
+        updatePlaceholder("Waiting for Mastodon… retrying every 10 seconds.");
+      }
+    } else if (payload.type === "recovered") {
+      // Mastodon works again: clear the error even if no new post arrived.
+      hideError();
+      setStatus("connected", "Live · #" + (payload.hashtag || activeHashtag));
+      updatePlaceholder("No posts yet for #" + (payload.hashtag || activeHashtag) + ". New posts will appear here.");
     }
   }
 
@@ -370,6 +414,21 @@
     event.preventDefault();
     sendSearch(hashtagInput ? hashtagInput.value : "");
   });
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("offline", function () { setOffline(true); });
+    window.addEventListener("online", function () { setOffline(false); });
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    setOffline(true);
+  }
+
+  // Returning from the word statistics or author analysis page (/?hashtag=...) restarts the live
+  // search instead of showing an empty start page.
+  const startHashtag = new URLSearchParams(window.location.search).get("hashtag");
+  if (startHashtag && window.location.pathname === "/") {
+    sendSearch(startHashtag);
+  }
 
   connect();
 })();

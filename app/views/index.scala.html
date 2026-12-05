@@ -39,6 +39,11 @@
   </section>
   }
 
+  @* Shown by main.js as soon as the browser loses its network connection. *@
+  <div id="offline-banner" class="offline-banner" role="status" hidden>
+    <p style="margin: 0;"><strong>You appear to be offline.</strong> Results will load when the connection returns.</p>
+  </div>
+
   <div id="error-banner" class="error-banner" @if(errorMessage == null || errorMessage.isEmpty()) {hidden}>
     <p style="margin: 0;"><strong>@errorMessage</strong></p>
   </div>

@@ -12,7 +12,7 @@
 
 @main("Word statistics for #" + stats.hashtag()) {
   <div class="word-stats">
-    <p class="back-link"><a href="@routes.HomeController.search(stats.hashtag(), stats.maxId())">&larr; Back to the results for #@stats.hashtag()</a></p>
+    <p class="back-link"><a href="@{routes.HomeController.index().url + "?hashtag=" + java.net.URLEncoder.encode(stats.hashtag(), "UTF-8")}">&larr; Back to the live results for #@stats.hashtag()</a></p>
     <h1>Word statistics for #@stats.hashtag()</h1>
 
     @defining(stats.totalWords()) { totalWords =>

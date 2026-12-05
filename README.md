@@ -1,4 +1,4 @@
-# MAWA — Mastodon Analysis Web App (SOEN 6441 — Delivery 1)
+# MAWA — Mastodon Analysis Web App (SOEN 6441 — Deliveries 1 & 2)
 
 MAWA is a Play Framework (Java) web application that retrieves public Mastodon posts associated with a hashtag via the official [Mastodon REST API](https://docs.joinmastodon.org/methods/timelines/), converts the HTML payloads into readable text, caches the retrieved pages, and presents analytical views:
 - **Post Readability & Post Details** — Flesch Reading Ease Score and Flesch-Kincaid Grade Level for the overall search corpus and for individual posts on a dedicated details page (Evan).
@@ -49,6 +49,8 @@ cp .env.example .env
 MASTODON_BASE_URL=https://mastodon.social
 MASTODON_ACCESS_TOKEN=your-access-token-with-read-statuses
 ```
+
+The access token is **required**: without it the application does not call Mastodon at all and shows *"The Mastodon access token is not configured"* (HTTP 500 on the result pages, an error message in the live search).
 
 Optional cache TTL override (defaults to `5 minutes` in `conf/application.conf`):
 
@@ -147,7 +149,57 @@ A detailed design document is provided in [`docs/DESIGN.md`](docs/DESIGN.md). Ke
 
 ---
 
-## 7. Assumptions & Limitations
+## 7. Delivery 2 — Reactive Live Search (Pekko Actors & WebSockets)
+
+The start page is a **live, server-push search**: the browser opens one WebSocket (`GET /ws`) and never polls. On a search the server immediately pushes the **10 latest posts**, then polls Mastodon from an actor every 10 seconds and pushes only **new, deduplicated posts**. Statistics, sentiment and readability are recomputed by the analysis actors with every update; **Word stats** and **Author analysis** open pages that analyse exactly the posts of the live search (its snapshot, identified by a `searchId`).
+
+```mermaid
+flowchart TD
+    Browser["Browser (main.js)"]
+    WS["HomeController.ws()<br/>Play WebSocket + origin check"]
+    User["UserActor<br/>one per WebSocket connection"]
+    Sup["SupervisorActor<br/>restart strategy on Mastodon errors"]
+    Fetch["MastodonFetchActor<br/>supervised child"]
+    API["Mastodon REST API<br/>GET /api/v1/timelines/tag/{hashtag}"]
+    Cache["PostCache<br/>live search snapshots"]
+    Pages["/words and /authors<br/>?searchId=..."]
+
+    subgraph Analysis ["Analysis actors (Pekko Typed)"]
+        Sent["SentimentActor"]
+        Stats["StatisticalAnalyzerActor"]
+        Words["WordStatsActor"]
+        Authors["AuthorStatsActor"]
+        Read["ReadabilityActor"]
+    end
+
+    Browser -->|"search over WebSocket"| WS
+    WS --> User
+    User -->|"FetchLatest (timer every 10 s)"| Sup
+    Sup --> Fetch
+    Fetch -->|"limit=10, then min_id polling"| API
+    Fetch -->|"PostsFetched / FetchFailed"| User
+    User -->|"posts shown"| Analysis
+    Analysis -->|"results"| User
+    User -->|"snapshot"| Cache
+    User -->|"initial / append / recovered / error JSON"| Browser
+    Browser -->|"Word stats / Author analysis links"| Pages
+    Pages --> Cache
+```
+
+| Actor | Responsibility |
+|---|---|
+| `UserActor` | One per WebSocket connection. Holds the user's search history, active search, posts shown and seen ids; polls on a Pekko timer (one fetch at a time); filters duplicates; asks the five analysis actors in parallel; stores the live snapshot for the analysis pages; pushes JSON frames (`WebSocketProtocol`). Classic actor, because Play's `ActorFlow` connects WebSockets to classic actors. |
+| `SupervisorActor` | Owns the `MastodonFetchActor` and supervises it: on a `MastodonException` (unreachable, timeout, 4xx/5xx, malformed data) the child is restarted, and the requester has already received a `FetchFailed` with the user-facing message. |
+| `MastodonFetchActor` | Calls Mastodon without blocking: the 10 latest posts to start, then the posts right after the newest one shown (`min_id`); a full page of 40 triggers an immediate follow-up, so no post is skipped after an outage. |
+| `SentimentActor`, `StatisticalAnalyzerActor`, `WordStatsActor`, `AuthorStatsActor`, `ReadabilityActor` | One actor per individual part; each is stateless and delegates to its Delivery 1 class in `services.analysis`. |
+
+**Failure handling in the live search:** a missing token, Mastodon errors and time-outs are pushed as `error` frames while the page keeps the posts already shown and the actor keeps polling. When the connection comes back, the next posts clear the error, or, if nothing new arrived, a `recovered` frame does. The page also reacts to the browser's `offline`/`online` events, shows "Searching #tag…" until the first posts arrive, ignores frames of an earlier search (request ids), and reconnects with back-off, restarting the active search.
+
+**Testing:** actors are tested with the Java Pekko TestKit (`TestKitJunitResource`, `TestProbe`); the Mastodon client is replaced through Guice (`MastodonClient` bound to a fake) or by stubs, so no test calls the live API. The browser script is tested with Node: `node --test test/javascripts/main.test.cjs`.
+
+---
+
+## 8. Assumptions & Limitations
 
 - **Syllable counting is heuristic** — `ReadabilityAnalyzer` estimates syllables using contiguous vowel groups (`a, e, i, o, u, y` and common accented vowels), subtracting a silent trailing `e` except after consonant + `le`, with a minimum of 1 syllable per word.
 - **Corpus-level readability** — the search overview readability (`analyzePosts`) joins all post contents on the page (separated by newlines so each post forms at least one sentence) and computes the Flesch scores over the combined corpus rather than averaging per-post scores, preventing short one-word posts from skewing the average.

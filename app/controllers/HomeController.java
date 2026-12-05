@@ -2,8 +2,9 @@ package controllers;
 
 import actors.ReadabilityActor;
 import actors.AuthorStatsActor;
+import actors.WordStatsActor;
 import actors.MastodonSupervisor;
-import actors.WebSocketBridgeActor;
+import actors.UserActor;
 import models.Hashtag;
 import models.InvalidHashtagException;
 import services.mastodon.MastodonException;
@@ -12,7 +13,6 @@ import models.PageNavigation;
 import models.Post;
 import services.PostCache;
 import services.analysis.StatisticalAnalyzer;
-import services.analysis.WordStatsAnalyzer;
 import org.apache.pekko.actor.ActorSystem;
 import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.Scheduler;
@@ -60,6 +60,7 @@ public class HomeController extends Controller {
     private final MastodonClient mastodonService;
     private final MastodonSupervisor supervisor;
     private final ActorRef<AuthorStatsActor.Command> authorActor;
+    private final ActorRef<WordStatsActor.Command> wordsActor;
     private final PostCache postCache;
     private final ActorSystem actorSystem;
     private final Materializer materializer;
@@ -89,6 +90,7 @@ public class HomeController extends Controller {
         this.mastodonService = mastodonService;
         this.supervisor = supervisor;
         this.authorActor = Adapter.spawn(actorSystem, AuthorStatsActor.create(), "author-stats-actor");
+        this.wordsActor = Adapter.spawn(actorSystem, WordStatsActor.create(), "word-stats-actor");
         this.postCache = postCache;
         this.actorSystem = actorSystem;
         this.materializer = materializer;
@@ -113,7 +115,7 @@ public class HomeController extends Controller {
                 return CompletableFuture.completedFuture(Either.Left(forbidden("Unexpected WebSocket origin.")));
             }
             return CompletableFuture.completedFuture(Either.Right(ActorFlow.actorRef(
-                    out -> WebSocketBridgeActor.props(out, supervisor.ref(), postCache,
+                    out -> UserActor.props(out, supervisor.ref(), postCache,
                             readabilityActor, authorActor, Duration.ofSeconds(10)), actorSystem, materializer)));
         });
     }
@@ -152,19 +154,47 @@ public class HomeController extends Controller {
     }
 
     /**
-     * Async renders the word statistics of a page of posts, using the cached page when available.
+     * Renders the word statistics of a live search snapshot (all posts shown in the live search,
+     * found by its {@code searchId}) or, without one, of a cached HTTP result page. The statistics are
+     * computed by {@link WordStatsActor}, like the author page uses {@link AuthorStatsActor}.
      *
-     * @param hashtag the hashtag searched
-     * @param maxId   pointer ID of the page, or an empty string for the first page
-     * @return a CompletionStage with the word statistics page, or the same error pages as
-     *         {@link #search(String, String, String)}
+     * @param hashtag  the hashtag searched
+     * @param maxId    pointer ID of the page, or an empty string for the first page
+     * @param searchId live search identifier, empty for the HTTP page
+     * @return a CompletionStage with the word statistics page, 404 if the live search has expired, or
+     *         the same error pages as {@link #search(String, String, String)}
      * @author Saqlain Tahir
      */
-    public CompletionStage<Result> words(String hashtag, String maxId) {
+    public CompletionStage<Result> words(String hashtag, String maxId, String searchId) {
         String pointer = cleanPointer(maxId);
-        return withHashtag(hashtag, cleanTag -> cachedPosts(cleanTag, pointer)
-                .thenApply(posts -> ok(views.html.wordStats.render(
-                        WordStatsAnalyzer.analyze(cleanTag, pointer, posts)))));
+        String liveId = cleanPointer(searchId);
+        return withHashtag(hashtag, cleanTag -> {
+            if (!liveId.isEmpty()) {
+                return postCache.findLiveSearch(liveId, cleanTag)
+                        .map(posts -> wordPage(cleanTag, "", posts))
+                        .orElseGet(() -> CompletableFuture.completedFuture(notFound(errorPage(cleanTag,
+                                "This live search has expired. Please start a new search."))));
+            }
+            return cachedPosts(cleanTag, pointer).thenCompose(posts -> wordPage(cleanTag, pointer, posts));
+        });
+    }
+
+    /**
+     * Asks the word statistics actor to analyse exactly the supplied posts.
+     *
+     * @param hashtag the searched hashtag
+     * @param maxId   the page pointer, empty for live searches
+     * @param posts   the selected posts
+     * @return the rendered word statistics page
+     * @author Saqlain Tahir
+     */
+    private CompletionStage<Result> wordPage(String hashtag, String maxId, List<Post> posts) {
+        return AskPattern.<WordStatsActor.Command, WordStatsActor.WordStatsComputed>ask(
+                wordsActor, replyTo -> new WordStatsActor.ComputeWordStats(hashtag, posts, replyTo),
+                ACTOR_ASK_TIMEOUT, scheduler)
+                .thenApply(reply -> ok(views.html.wordStats.render(new models.WordStatistics(
+                        reply.statistics().hashtag(), maxId, reply.statistics().postCount(),
+                        reply.statistics().words()))));
     }
 
     /**

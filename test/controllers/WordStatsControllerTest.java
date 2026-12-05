@@ -151,7 +151,7 @@ public class WordStatsControllerTest extends WithApplication {
         int fun = rows.indexOf(row(3, "fun", 1, "14.3%", 33));
         int great = rows.indexOf(row(4, "great", 1, "14.3%", 33));
         assertTrue(java >= 0 && java < is && is < fun && fun < great);
-        assertTrue(html.contains("<a href=\"/search?hashtag=java\">"));
+        assertTrue(html.contains("<a href=\"/?hashtag=java\">&larr; Back to the live results for #java</a>"));
     }
 
     /**
@@ -196,7 +196,7 @@ public class WordStatsControllerTest extends WithApplication {
         mastodon.posts = List.of(post("1", "hello"));
         get("/search?hashtag=java");
         String html = contentAsString(get("/words?hashtag=java&maxId=%2042%20"));
-        assertTrue(html.contains("<a href=\"/search?hashtag=java&amp;maxId=42\">"));
+        assertTrue(html.contains("<a href=\"/?hashtag=java\">"));
         assertEquals(List.of("java|", "java|42"), mastodon.calls);
     }
 
@@ -226,7 +226,7 @@ public class WordStatsControllerTest extends WithApplication {
     public void nullHashtagIsRejected() {
         HomeController controller = app.injector().instanceOf(HomeController.class);
 
-        Result result = controller.words(null, null).toCompletableFuture().join();
+        Result result = controller.words(null, null, null).toCompletableFuture().join();
 
         assertEquals(400, result.status());
         assertTrue(contentAsString(result).contains("Please enter a hashtag to search for."));
@@ -281,5 +281,47 @@ public class WordStatsControllerTest extends WithApplication {
         String first = contentAsString(get("/search?hashtag=empty"));
         assertTrue(first.contains("No posts returned for #empty."));
         assertFalse(first.contains("class=\"pager\""));
+    }
+
+    /**
+     * With a {@code searchId}, the word statistics cover exactly the live search's snapshot (all
+     * posts shown in the live search), computed without calling Mastodon; the snapshot is read again
+     * on each request, so new live posts are counted.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "leave step 9", then
+     * reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void liveSnapshotIsAnalysed() {
+        services.PostCache cache = app.injector().instanceOf(services.PostCache.class);
+        cache.rememberLiveSearch("live", "java", List.of(post("1", "java rocks"), post("2", "java")));
+
+        String html = contentAsString(get("/words?hashtag=java&searchId=live"));
+        assertTrue(html.contains(card("2", "posts analysed")));
+        assertTrue(html.contains(card("3", "words in total")));
+        assertTrue(html.contains(card("java", "most frequent word")));
+
+        cache.rememberLiveSearch("live", "java", List.of(post("3", "scala"), post("1", "java rocks"), post("2", "java")));
+        assertTrue(contentAsString(get("/words?hashtag=java&searchId=live")).contains(card("3", "posts analysed")));
+        assertEquals(List.of(), mastodon.calls);
+    }
+
+    /**
+     * An unknown live search, or one for another hashtag, gives 404 with a message.
+     *
+     * <p>GenAI disclosure: generated with GenAI (Claude) from the prompt "leave step 9", then
+     * reviewed by the author.</p>
+     *
+     * @author Saqlain Tahir
+     */
+    @Test
+    public void expiredLiveSnapshotIsNotFound() {
+        app.injector().instanceOf(services.PostCache.class).rememberLiveSearch("live", "scala", List.of());
+        Result other = get("/words?hashtag=java&searchId=live");
+        assertEquals(404, other.status());
+        assertTrue(contentAsString(other).contains("This live search has expired. Please start a new search."));
+        assertEquals(404, get("/words?hashtag=java&searchId=missing").status());
     }
 }

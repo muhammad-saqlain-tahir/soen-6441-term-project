@@ -109,7 +109,7 @@ public class AuthorStatsControllerTest extends WithApplication {
         assertTrue(html.contains("<span class=\"card-value\">2</span>"));
         assertTrue(html.contains("posts analysed"));
         assertTrue(html.contains("alice"));
-        assertTrue(html.contains("href=\"/search?hashtag=Java&amp;maxId=42\""));
+        assertTrue(html.contains("href=\"/?hashtag=Java\""));
         assertEquals(List.of("Java|42"), mastodon.calls);
     }
 
